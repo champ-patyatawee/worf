@@ -47,14 +47,13 @@ export function IconSidebar() {
     >
       {/* Logo */}
       <div
-        className="flex items-center justify-center w-10 h-10 rounded-[var(--radius-md)] font-extrabold text-[18px] border-2 border-[var(--color-border-primary)] mb-6"
+        className="flex items-center justify-center w-10 h-10 rounded-[var(--radius-md)] overflow-hidden border-2 border-[var(--color-border-primary)] mb-6"
         style={{
           backgroundColor: "var(--color-accent-primary)",
-          color: "#FFFFFF",
           boxShadow: "2px 2px 0px #0D0D0D",
         }}
       >
-        W
+        <img src="/app-icon.png" alt="Worf" className="w-full h-full object-cover" />
       </div>
 
       {/* Navigation */}
