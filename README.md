@@ -14,6 +14,13 @@
 
 *Dashboard · Notes · Sprint · Terminal · AI Chat · Settings · Board*
 
+## Download
+
+| Platform | Link |
+|----------|------|
+| Windows | [Download.exe](https://github.com/champ-patyatawee/worf/releases) |
+| macOS   | [Download.dmg](https://github.com/champ-patyatawee/worf/releases) |
+
 ---
 
 ## Features
