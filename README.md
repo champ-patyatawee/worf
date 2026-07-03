@@ -2,7 +2,7 @@
 
 > All-in-one desktop productivity. Kanban, notes, OKRs, AI chat, sprints, terminal. Local-first. Open source.
 
-![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![GitHub Release](https://img.shields.io/github/v/release/champ-patyatawee/worf) ![GitHub Downloads](https://img.shields.io/github/downloads/champ-patyatawee/worf/total)
 
 ---
 | | |
@@ -16,10 +16,12 @@
 
 ## Download
 
-| Platform | Link |
-|----------|------|
-| Windows | [Download.exe](https://github.com/champ-patyatawee/worf/releases) |
-| macOS   | [Download.dmg](https://github.com/champ-patyatawee/worf/releases) |
+| Platform | File | Link |
+|----------|------|------|
+| Windows 10+ | `.exe` (NSIS installer) | [Download latest](https://github.com/champ-patyatawee/worf/releases/latest) |
+| macOS 12+  | `.dmg` (Universal — Intel + Apple Silicon) | [Download latest](https://github.com/champ-patyatawee/worf/releases/latest) |
+
+> Releases are built automatically via GitHub Actions when a new version tag is pushed.
 
 ---
 
