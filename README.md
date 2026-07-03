@@ -21,8 +21,6 @@
 | Windows 10+ | `.exe` (NSIS installer) | [Download latest](https://github.com/champ-patyatawee/worf/releases/latest) |
 | macOS 12+  | `.dmg` (Universal — Intel + Apple Silicon) | [Download latest](https://github.com/champ-patyatawee/worf/releases/latest) |
 
-> Releases are built automatically via GitHub Actions when a new version tag is pushed.
-
 ---
 
 ## Features
