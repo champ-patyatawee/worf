@@ -2,7 +2,7 @@
 
 > All-in-one desktop productivity. Kanban, notes, OKRs, AI chat, sprints, terminal. Local-first. Open source.
 
-![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![GitHub Release](https://img.shields.io/github/v/release/champ-patyatawee/worf) ![GitHub Downloads](https://img.shields.io/github/downloads/champ-patyatawee/worf/total)
+![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey) ![GitHub Release](https://img.shields.io/github/v/release/champ-patyatawee/worf)
 
 ---
 | | |
