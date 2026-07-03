@@ -68,12 +68,19 @@ sips -z 1024 1024 "$RENDERED" --out "$ICONSET/icon_512x512@2x.png" &>/dev/null
 iconutil -c icns "$ICONSET" -o "$ICON_DIR/icon.icns"
 echo "  .icns generated."
 
-# Step 4: Generate .ico (Windows icon) — simple copy for now
+# Step 4: Generate .ico (Windows icon)
 echo "  Generating .ico..."
-# macOS doesn't have a built-in .ico creator. Copy the 32x32 PNG as placeholder.
-# To generate proper .ico, install: brew install imagemagick
-# Then: convert "$ICON_DIR/32x32.png" "$ICON_DIR/icon.ico"
-cp "$ICON_DIR/32x32.png" "$ICON_DIR/icon.ico"
+if command -v magick &>/dev/null; then
+  # ImageMagick v7+
+  magick convert "$ICON_DIR/32x32.png" -define icon:auto-resize=256,64,48,32,16 "$ICON_DIR/icon.ico"
+elif command -v convert &>/dev/null; then
+  # ImageMagick v6
+  convert "$ICON_DIR/32x32.png" -define icon:auto-resize=256,64,48,32,16 "$ICON_DIR/icon.ico"
+else
+  echo "  WARNING: ImageMagick not found. Installing via Homebrew..."
+  brew install imagemagick
+  magick convert "$ICON_DIR/32x32.png" -define icon:auto-resize=256,64,48,32,16 "$ICON_DIR/icon.ico"
+fi
 
 echo ""
 echo "✅ All icons generated in $ICON_DIR"
