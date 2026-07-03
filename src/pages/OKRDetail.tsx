@@ -99,6 +99,7 @@ export function OKRDetail() {
     if (!id) return;
     try {
       await invoke('delete_objective', { id });
+      window.__persistedOkrId = undefined;
       navigate('/okr');
     } catch (err) {
       console.error('Failed to delete objective:', err);

@@ -1,147 +1,121 @@
-# Worf — Desktop App
+# Worf
 
-A single-user desktop app for Notes and Kanban, built with Tauri 2 + React + SQLite.
+> All-in-one desktop productivity. Kanban, notes, OKRs, AI chat, sprints, terminal. Local-first. Open source.
 
----
-
-## Project Structure
-
-```
-worf/
-├── src/                          # React frontend
-│   ├── main.tsx                  # Entry point
-│   ├── App.tsx                   # Router + layout
-│   ├── index.css                 # Global styles + CSS variables
-│   ├── components/
-│   │   ├── layout/               # AppLayout, IconSidebar
-│   │   ├── notes/                # NoteEditor, NoteSidebar, novel extensions
-│   │   │   ├── NoteEditor.tsx    # Rich text editor (TipTap/novel)
-│   │   │   ├── NoteSidebar.tsx   # Folder tree + page list
-│   │   │   ├── extensions.ts     # TipTap extension config
-│   │   │   ├── slash-command.tsx # /-command menu items
-│   │   │   ├── NodeSelector.tsx  # Heading/list selector toolbar
-│   │   │   ├── TextButtons.tsx   # Bold/italic/underline toolbar
-│   │   │   ├── GhostText.tsx     # AI autocomplete overlay
-│   │   │   ├── GenerateInput.tsx # AI generation input
-│   │   │   ├── AIEditInput.tsx   # AI edit instruction input
-│   │   │   └── useAICompletion.ts# AI completion hook
-│   │   ├── kanban/               # KanbanBoard, columns, task cards
-│   │   │   ├── KanbanBoard.tsx   # Main board with 3 columns
-│   │   │   ├── KanbanSidebar.tsx # Board list + create
-│   │   │   ├── KanbanColumn.tsx  # Single column with drag-drop zone
-│   │   │   ├── KanbanTaskCard.tsx# Draggable task card
-│   │   │   └── KanbanTaskModal.tsx # Create/edit task modal
-│   │   └── ui/                   # Button, Popover, Separator
-│   ├── pages/
-│   │   ├── Dashboard.tsx         # Home with create buttons
-│   │   ├── Notes.tsx             # Notes page (sidebar + editor)
-│   │   ├── Kanban.tsx            # Kanban page (sidebar + board)
-│   │   └── settings/             # AIProvider, NoteSettings, SettingsLayout
-│   ├── services/
-│   │   └── aiService.ts          # LLM API calls from frontend
-│   ├── types/
-│   │   └── index.ts              # TypeScript interfaces
-│   └── test/                     # Frontend tests (Vitest)
-│       ├── setup.ts
-│       ├── slash-commands.spec.ts
-│       ├── extensions.spec.ts
-│       ├── kanban.spec.ts
-│       └── dashboard.spec.ts
-│
-├── src-tauri/                    # Tauri Rust backend
-│   ├── Cargo.toml                # Rust dependencies
-│   ├── tauri.conf.json           # Tauri app config
-│   ├── migrations/
-│   │   └── 001_init.sql          # SQLite schema
-│   └── src/
-│       ├── main.rs               # Entry point
-│       ├── lib.rs                # Tauri builder + command registration
-│       ├── db.rs                 # SQLite init + tests
-│       └── commands/             # Tauri IPC commands
-│           ├── folders.rs        # Folder CRUD
-│           ├── pages.rs          # Page CRUD
-│           ├── boards.rs         # Board CRUD (id + slug lookup)
-│           ├── tasks.rs          # Task CRUD (move, reorder)
-│           └── providers.rs      # AI provider CRUD + settings
-│
-├── package.json                  # Node deps + scripts
-├── vite.config.ts                # Vite config
-├── vitest.config.ts              # Vitest config
-├── tailwind.config.js            # Tailwind + typography plugin
-├── postcss.config.js
-├── tsconfig.json
-└── run.sh                        # Dev launch script
-```
+![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS%20|%20Windows%20|%20Linux-lightgrey)
 
 ---
 
-## Commands
+ |
+|---|---|
+| ![Dashboard](screenshots/01.png) | ![Notes](screenshots/02.png) |
+| ![Sprint](screenshots/03.png) | ![Terminal](screenshots/04.png) |
+| ![AI Chat](screenshots/05.png) | ![Settings](screenshots/06.png) |
+| ![Board](screenshots/07.png) | ![Settings](screenshots/08.png) |
 
-### Development
+*Dashboard · Notes · Kanban · OKRs · AI Chat · Settings*
 
-```bash
-# Launch the Tauri desktop app (Vite dev server + Rust backend)
-npx tauri dev
-
-# Or using the script
-./run.sh
-```
-
-### Default Credentials
-
-| Email | Password |
-|-------|----------|
-| `admin@worf.dev` | `123456` |
-
-### Setup
-
-```bash
-# Launch with devtools/console visible
-npx tauri dev -- --debug
-
-# Or set RUST_LOG for backend logs
-RUST_LOG=debug npx tauri dev
-```
-
-## Re-initializing Database
-
-# Rust backend tests (SQLite in-memory)
-npm run test:rust
-
-# All tests
-npm test && npm run test:rust
-```
-
-### Build
-
-```bash
-# Production build (creates .dmg / .msi / .AppImage)
-npx tauri build
-
-# Frontend only
-npm run build
-```
+> **Worf in action — click screenshots to enlarge. All features running in the desktop app.**
 
 ---
 
 ## Features
 
-| Feature | Description |
-|---|---|
-| **Notes** | Rich text editor with TipTap/novel, slash commands, AI generate, AI edit, ghost autocomplete |
-| **Kanban** | Drag-and-drop task boards, modal create/edit, priority badges, move buttons |
-| **AI Chat** | Schema ready (ai_providers, chat_sessions, chat_messages tables) |
-| **Settings** | AI provider CRUD, note AI provider selection |
+| Feature | What it does |
+|---------|-------------|
+ **Dashboard** | Widget-based home screen. Add, drag, resize widgets — Pomodoro timer, Clock, Calendar, OKR progress, Task overview, AI Chat topics. Your command center. |
+ **Notes** | Wiki-style editor with `[[wikilinks]]`, backlinks, tags, folders, and a trash system (soft-delete). Markdown editing, code syntax highlighting, AI autocomplete. |
+ **Kanban** | 3-column boards (Todo / In Progress / Done). Drag-and-drop tasks, priority badges, task detail modals. Simple, visual, fast. |
+ **Sprints** | Sprint management with Active / Planning states. Backlog grooming, velocity tracking, sprint reviews. Ship on schedule. |
+ **OKRs** | Objectives & Key Results with confidence scoring, quarterly grouping, check-in history, and linked Kanban boards. Align your work. |
+ **AI Chat** | Multi-model chat — Claude, GPT, or local Ollama. Sessions, prompt templates, markdown rendering, syntax-highlighted code blocks. Bring your own key. |
+ **Terminal** | Embedded PTY terminal. Toggle with `Ctrl+``, dock to top or bottom, go full-screen. No more alt-tabbing. |
+ **Settings** | AI provider config, keyboard shortcuts, nav shortcuts, WAL-aware backup & restore with native file dialogs. |
+
+---
+
+## Quick Start
+
+```bash
+# Prerequisites
+#   - Node.js 20+
+#   - Rust 1.75+ (rustup)
+#   - pnpm (npm install -g pnpm)
+
+# Install dependencies
+pnpm install
+
+# Launch in dev mode
+pnpm tauri dev
+
+# Production build
+pnpm tauri build
+```
+
+> On first launch, Worf creates a single `worf.db` SQLite file in your app data directory. That's it. No setup, no accounts, no cloud.
+
+---
+
+## Why Worf?
+
+**Worf is for people who want their tools back.**
+
+- **Local-first by design.** Your data lives in a single SQLite file on your machine — not in someone else's database. Back it up with `cp`. Sync it with Dropbox. Own it forever.
+
+- **Free as in speech and beer.** MIT license. No per-seat pricing, no "team" tier, no enterprise upsell. Notion, Linear, and Jira can stay in the browser — Worf lives on your dock.
+
+- **BYO AI.** Plug in your own API key for Claude, GPT, or run Ollama locally. No subscription, no usage caps. The AI is a tool you control, not a vendor lock-in.
+
+- **Native performance.** Built on Tauri 2 with a Rust backend and React 19 frontend. Tiny binary, low memory footprint, instant startup. It feels like a real app because it is one.
 
 ---
 
 ## Tech Stack
 
 | Layer | Tech |
-|---|---|
-| Desktop shell | Tauri 2 |
-| Frontend | React 19 + Vite + TypeScript + TailwindCSS |
+|-------|------|
+| Desktop Shell | [Tauri 2](https://v2.tauri.app) |
+| Frontend | React 19, TypeScript, Vite, TailwindCSS |
 | Backend | Rust (rusqlite) |
-| Database | SQLite (single file, zero config) |
-| Rich text | TipTap via novel |
-| Tests | Vitest + Testing Library (frontend), built-in `cargo test` (backend) |
+| Database | SQLite (WAL mode, single file) |
+| Markdown Text | Markdown editor |
+| Terminal | PTY (pseudo-terminal) via Tauri plugin |
+| AI Providers | Anthropic Claude, OpenAI GPT, Ollama (local) |
+| State | React Context + custom hooks |
+| Testing | Vitest + Testing Library, `cargo test` |
+
+---
+
+## Development
+
+```bash
+# Frontend + backend in dev mode (hot reload)
+pnpm tauri dev
+
+# Run frontend tests
+pnpm test
+
+# Run Rust backend tests
+pnpm test:rust
+
+# Open DevTools
+pnpm tauri dev -- --debug
+
+# Rust backend logs
+RUST_LOG=debug pnpm tauri dev
+```
+
+### Project Layout
+
+```
+src/          React frontend (components, pages, services)
+src-tauri/    Rust backend (commands, database, migrations)
+src-tauri/migrations/   SQLite schema files
+screenshots/  App preview images
+```
+
+---
+
+## License
+
+MIT © 2025-2026 — Use it, fork it, ship it. No restrictions.
