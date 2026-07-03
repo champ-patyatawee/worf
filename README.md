@@ -2,20 +2,17 @@
 
 > All-in-one desktop productivity. Kanban, notes, OKRs, AI chat, sprints, terminal. Local-first. Open source.
 
-![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS%20|%20Windows%20|%20Linux-lightgrey)
+![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri-5D5FEF) ![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
 
 ---
-
- |
+| | |
 |---|---|
 | ![Dashboard](screenshots/01.png) | ![Notes](screenshots/02.png) |
 | ![Sprint](screenshots/03.png) | ![Terminal](screenshots/04.png) |
 | ![AI Chat](screenshots/05.png) | ![Settings](screenshots/06.png) |
 | ![Board](screenshots/07.png) | ![Settings](screenshots/08.png) |
 
-*Dashboard · Notes · Kanban · OKRs · AI Chat · Settings*
-
-> **Worf in action — click screenshots to enlarge. All features running in the desktop app.**
+*Dashboard · Notes · Sprint · Terminal · AI Chat · Settings · Board*
 
 ---
 
