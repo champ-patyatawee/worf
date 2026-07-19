@@ -19,6 +19,11 @@ export function ChatSessionPage() {
   const [selectedTemplate, setSelectedTemplate] = useState("");
   const [providers, setProviders] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [contextSources, setContextSources] = useState({
+    notes: true,
+    okrs: true,
+    webSearch: false,
+  });
 
   useEffect(() => {
     const unsub = chatSessionStore.subscribe(() => setRenderKey((k) => k + 1));
@@ -70,7 +75,7 @@ export function ChatSessionPage() {
 
   const handleSendMessage = async (content: string) => {
     if (!sessionId) return;
-    await chatSessionStore.sendMessage(sessionId, content, selectedModel || undefined);
+    await chatSessionStore.sendMessage(sessionId, content, selectedModel || undefined, contextSources);
   };
 
   const handleModelChange = (value: string) => {
@@ -160,6 +165,44 @@ export function ChatSessionPage() {
                   placeholder="No template"
                   options={templates.map(t => ({ value: t.id, label: `${t.name}${t.is_default ? ' (default)' : ''}` }))}
                 />
+              </div>
+              {/* ── Context Sources ── */}
+              <div>
+                <label className="block text-xs font-medium mb-2" style={{ color: "var(--color-text-secondary)" }}>
+                  Context Sources
+                </label>
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={contextSources.notes}
+                      onChange={(e) => setContextSources(prev => ({ ...prev, notes: e.target.checked }))}
+                      className="w-3.5 h-3.5 rounded border-2 accent-[var(--color-accent-primary)]"
+                    />
+                    <span className="text-xs font-medium" style={{ color: "var(--color-text-primary)" }}>Notes</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={contextSources.okrs}
+                      onChange={(e) => setContextSources(prev => ({ ...prev, okrs: e.target.checked }))}
+                      className="w-3.5 h-3.5 rounded border-2 accent-[var(--color-accent-primary)]"
+                    />
+                    <span className="text-xs font-medium" style={{ color: "var(--color-text-primary)" }}>OKRs</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={contextSources.webSearch}
+                      onChange={(e) => setContextSources(prev => ({ ...prev, webSearch: e.target.checked }))}
+                      className="w-3.5 h-3.5 rounded border-2 accent-[var(--color-accent-primary)]"
+                    />
+                    <span className="text-xs font-medium" style={{ color: "var(--color-text-primary)" }}>Web Search</span>
+                  </label>
+                </div>
+                <p className="text-[10px] mt-1.5" style={{ color: "var(--color-text-tertiary)" }}>
+                  Selected sources are gathered as context for each AI response
+                </p>
               </div>
             </div>
           </div>
