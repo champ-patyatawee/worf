@@ -12,6 +12,7 @@ import {
   stripActionBlocks,
   executeAction,
 } from "../stores/okrActionEngine";
+import { getNoteActionPrompt } from "../stores/notesActionEngine";
 import { OkrActionCard } from "../components/chat/OkrActionCard";
 import { AIMessage } from "../components/chat/AIMessage";
 
@@ -25,6 +26,26 @@ function defaultInvoke(cmd: string, args?: any) {
     case "create_objective":
       return Promise.resolve({ id: "new-obj-1" });
     case "delete_key_result":
+      return Promise.resolve(null);
+    case "get_note":
+      return Promise.resolve({ note: { id: args.idOrSlug } });
+    case "list_notes":
+      return Promise.resolve([]);
+    case "list_folders":
+      return Promise.resolve([]);
+    case "create_note":
+      return Promise.resolve({ id: "new-note-id", title: args.title });
+    case "update_note":
+      return Promise.resolve({ id: args.id, title: args.title });
+    case "delete_note":
+      return Promise.resolve(null);
+    case "move_note":
+      return Promise.resolve({ id: args.id });
+    case "create_folder":
+      return Promise.resolve({ id: "new-folder", name: args.name });
+    case "rename_folder":
+      return Promise.resolve({ id: args.id, name: args.name });
+    case "delete_folder":
       return Promise.resolve(null);
     default:
       return Promise.reject(new Error(`Unknown command: ${cmd}`));
@@ -282,7 +303,9 @@ describe("executeAction()", () => {
   });
 
   it("executes create_key_result", async () => {
-    vi.mocked(invoke).mockResolvedValue({ id: "kr-1" });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "real-obj-id", title: "o1" }]) // list_objectives
+      .mockResolvedValueOnce({ id: "kr-1" }); // create_key_result
 
     const result = await executeAction({
       type: "create_key_result",
@@ -298,7 +321,7 @@ describe("executeAction()", () => {
     });
 
     expect(invoke).toHaveBeenCalledWith("create_key_result", {
-      objectiveId: "o1",
+      objectiveId: "real-obj-id",
       title: "Revenue",
       targetValue: 100,
       unit: "%",
@@ -308,7 +331,10 @@ describe("executeAction()", () => {
   });
 
   it("executes update_key_result", async () => {
-    vi.mocked(invoke).mockResolvedValue({ id: "kr-1" });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "obj-1", title: "Some Objective" }]) // list_objectives
+      .mockResolvedValueOnce({ id: "obj-1", key_results: [{ id: "kr-1", title: "Some KR" }] }) // get_objective
+      .mockResolvedValueOnce({ id: "kr-1" }); // update_key_result
 
     const result = await executeAction({
       type: "update_key_result",
@@ -325,7 +351,10 @@ describe("executeAction()", () => {
   });
 
   it("executes delete_key_result", async () => {
-    vi.mocked(invoke).mockResolvedValue(null);
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "obj-1", title: "Some Objective" }]) // list_objectives
+      .mockResolvedValueOnce({ id: "obj-1", key_results: [{ id: "kr-1", title: "Some KR" }] }) // get_objective
+      .mockResolvedValueOnce(null); // delete_key_result
 
     const result = await executeAction({
       type: "delete_key_result",
@@ -687,7 +716,10 @@ describe("AIMessage integration", () => {
   });
 
   it("shows error state when action execution fails", async () => {
-    vi.mocked(invoke).mockRejectedValue(new Error("Permission denied"));
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "obj-1", title: "Some Objective" }]) // list_objectives
+      .mockResolvedValueOnce({ id: "obj-1", key_results: [{ id: "kr-1", title: "Some KR" }] }) // get_objective
+      .mockRejectedValueOnce(new Error("Permission denied")); // delete_key_result
 
     const actionContent = [
       `Here's an action:`,
@@ -749,5 +781,141 @@ describe("AIMessage integration", () => {
     // The action card should disappear (cancelled)
     expect(screen.queryByText("Cancel this")).toBeNull();
     expect(screen.queryByText("Proposed Action")).toBeNull();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Group 6: executeAction() — note actions
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("executeAction() — note actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("Executes create_note", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "new-note-id", title: "Test Note" });
+
+    const result = await executeAction({
+      type: "create_note",
+      label: "Create test note",
+      data: { title: "Test Note", tags: "work" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("create_note", {
+      title: "Test Note",
+      folderId: null,
+      tags: "work",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("Executes delete_note (resolves slug via get_note)", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ note: { id: "real-uuid" } }) // get_note
+      .mockResolvedValueOnce(null); // delete_note
+
+    const result = await executeAction({
+      type: "delete_note",
+      label: "Delete note",
+      data: { id: "test-slug" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("get_note", { idOrSlug: "test-slug" });
+    expect(invoke).toHaveBeenCalledWith("delete_note", { id: "real-uuid" });
+    expect(result.success).toBe(true);
+  });
+
+  it("Executes move_note with folder name lookup", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ note: { id: "note-uuid" } }) // get_note resolves slug
+      .mockResolvedValueOnce([{ id: "folder-uuid-1", name: "Work" }]) // list_folders
+      .mockResolvedValueOnce({ id: "note-uuid" }); // move_note
+
+    const result = await executeAction({
+      type: "move_note",
+      label: "Move note",
+      data: { id: "note-uuid", folderId: "Work" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("move_note", {
+      id: "note-uuid",
+      folderId: "folder-uuid-1",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("Executes create_folder", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "new-folder", name: "New Folder" });
+
+    const result = await executeAction({
+      type: "create_folder",
+      label: "Create folder",
+      data: { name: "New Folder" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("create_folder", { name: "New Folder" });
+    expect(result.success).toBe(true);
+  });
+
+  it("Executes rename_folder (resolves by name)", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "folder-uuid", name: "Old Name" }]) // list_folders
+      .mockResolvedValueOnce({ id: "folder-uuid", name: "New Name" }); // rename_folder
+
+    const result = await executeAction({
+      type: "rename_folder",
+      label: "Rename",
+      data: { id: "Old Name", name: "New Name" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("rename_folder", {
+      id: "folder-uuid",
+      name: "New Name",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("Executes delete_folder (resolves by name)", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ id: "folder-uuid", name: "Old Name" }]) // list_folders
+      .mockResolvedValueOnce(null); // delete_folder
+
+    const result = await executeAction({
+      type: "delete_folder",
+      label: "Delete Folder",
+      data: { id: "Old Name" },
+    });
+
+    expect(invoke).toHaveBeenCalledWith("delete_folder", { id: "folder-uuid" });
+    expect(result.success).toBe(true);
+  });
+
+  it("Returns error for invalid note ID", async () => {
+    vi.mocked(invoke)
+      .mockRejectedValueOnce(new Error("Not found")) // get_note fails
+      .mockResolvedValueOnce([]); // list_notes returns nothing
+
+    const result = await executeAction({
+      type: "update_note",
+      label: "Update",
+      data: { id: "nonexistent", title: "New" },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Group 7: getNoteActionPrompt()
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("getNoteActionPrompt()", () => {
+  it("Returns a non-empty string mentioning note/folder action types", () => {
+    const prompt = getNoteActionPrompt();
+    expect(prompt).toBeTruthy();
+    expect(prompt.length).toBeGreaterThan(0);
+    expect(prompt).toContain("create_note");
+    expect(prompt).toContain("delete_folder");
   });
 });

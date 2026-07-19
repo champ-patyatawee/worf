@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { resolveNoteId, resolveFolderId } from "./notesActionEngine";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -138,12 +139,10 @@ async function resolveKeyResultId(idOrTitle: string): Promise<string> {
 
 export interface OkrAction {
   type:
-    | "create_objective"
-    | "update_objective"
-    | "delete_objective"
-    | "create_key_result"
-    | "update_key_result"
-    | "delete_key_result";
+    | "create_objective" | "update_objective" | "delete_objective"
+    | "create_key_result" | "update_key_result" | "delete_key_result"
+    | "create_note" | "update_note" | "delete_note" | "move_note"
+    | "create_folder" | "rename_folder" | "delete_folder";
   label: string;
   data: Record<string, any>;
 }
@@ -186,7 +185,12 @@ export function parseActions(content: string): OkrAction[] {
 // ── Strip action blocks from displayed content ──
 
 export function stripActionBlocks(content: string): string {
-  return content.replace(ACTION_REGEX, "").trim();
+  // Remove complete [action]{...}[/action] blocks
+  let cleaned = content.replace(ACTION_REGEX, "");
+  // Remove incomplete [action] blocks (during streaming where [/action] hasn't arrived yet)
+  // Matches [action] followed by anything up to end of string (no [/action] required)
+  cleaned = cleaned.replace(/\[action\][\s\S]*$/, "");
+  return cleaned.trim();
 }
 
 // ── Execute a single action via Tauri invoke ──
@@ -265,6 +269,75 @@ export async function executeAction(action: OkrAction): Promise<OkrActionResult>
         break;
       }
 
+      case "create_note": {
+        const resolvedFolderId = action.data.folderId
+          ? await resolveFolderId(action.data.folderId)
+          : null;
+        const params = {
+          title: action.data.title ?? null,
+          folderId: resolvedFolderId,
+          tags: action.data.tags ?? null,
+        };
+        console.log(`[OKR Action] Invoking "create_note" with params:`, params);
+        result = await invoke("create_note", params);
+        break;
+      }
+
+      case "update_note": {
+        const resolvedId = await resolveNoteId(action.data.id);
+        const params = {
+          id: resolvedId,
+          title: action.data.title ?? null,
+          content: action.data.content ?? null,
+          tags: action.data.tags ?? null,
+        };
+        console.log(`[OKR Action] Invoking "update_note" with params:`, params);
+        result = await invoke("update_note", params);
+        break;
+      }
+
+      case "delete_note": {
+        const resolvedId = await resolveNoteId(action.data.id);
+        const params = { id: resolvedId };
+        console.log(`[OKR Action] Invoking "delete_note" with params:`, params);
+        result = await invoke("delete_note", params);
+        break;
+      }
+
+      case "move_note": {
+        const resolvedId = await resolveNoteId(action.data.id);
+        const resolvedFolderId = action.data.folderId
+          ? await resolveFolderId(action.data.folderId)
+          : null;
+        const params = { id: resolvedId, folderId: resolvedFolderId };
+        console.log(`[OKR Action] Invoking "move_note" with params:`, params);
+        result = await invoke("move_note", params);
+        break;
+      }
+
+      case "create_folder": {
+        const params = { name: action.data.name };
+        console.log(`[OKR Action] Invoking "create_folder" with params:`, params);
+        result = await invoke("create_folder", params);
+        break;
+      }
+
+      case "rename_folder": {
+        const resolvedId = await resolveFolderId(action.data.id);
+        const params = { id: resolvedId, name: action.data.name };
+        console.log(`[OKR Action] Invoking "rename_folder" with params:`, params);
+        result = await invoke("rename_folder", params);
+        break;
+      }
+
+      case "delete_folder": {
+        const resolvedId = await resolveFolderId(action.data.id);
+        const params = { id: resolvedId };
+        console.log(`[OKR Action] Invoking "delete_folder" with params:`, params);
+        result = await invoke("delete_folder", params);
+        break;
+      }
+
       default:
         return {
           success: false,
@@ -297,10 +370,25 @@ export async function executeAction(action: OkrAction): Promise<OkrActionResult>
 
 // ── System prompt instructions for the AI ──
 
-export function getActionSystemPrompt(): string {
+export function getReadCapabilitiesPrompt(): string {
   return (
-    `\n\nYou have the ability to manage OKRs (Objectives and Key Results) for the user.\n\n` +
-    `Available actions:\n` +
+    `\n\n## Your Capabilities\n\n` +
+    `You can both READ and WRITE the user's workspace data.\n\n` +
+    `### READ — Available in your context above\n` +
+    `The workspace data above contains:\n` +
+    `- **Notes**: Recent notes with titles, tags, and content\n` +
+    `- **OKRs**: Objectives with key results, progress, current/target values, and IDs\n\n` +
+    `Use this data to answer questions about the user's notes and OKRs. For example:\n` +
+    `- "List all my OKRs" → read the OKRs from the context\n` +
+    `- "Find notes about X" → read the notes from the context\n` +
+    `- "What progress have I made?" → read the OKR data from the context`
+  );
+}
+
+export function getOkrActionPrompt(): string {
+  return (
+    `\n\n### WRITE — Managing OKRs via actions\n` +
+    `You have the ability to manage OKRs. Available actions:\n` +
     `- create_objective: Create a new objective. Parameters: title (string), description (string, optional), quarter (string like "Q3"), year (number)\n` +
     `- update_objective: Update an objective. Parameters: id (string), title (string, optional), description (string, optional)\n` +
     `- delete_objective: Delete an objective. Parameters: id (string)\n` +
@@ -308,13 +396,7 @@ export function getActionSystemPrompt(): string {
     `- update_key_result: Update a key result. Parameters: id (string), currentValue (number, optional), confidence (number 1-10, optional)\n` +
     `- delete_key_result: Delete a key result. Parameters: id (string)\n\n` +
     `To perform an action, end your response with:\n` +
-    `[action]\n` +
-    `{\n` +
-    `  "type": "action_name",\n` +
-    `  "label": "Human-readable description",\n` +
-    `  "data": { ... parameters ... }\n` +
-    `}\n` +
-    `[/action]\n\n` +
+    `[action]\n{\n  "type": "action_name",\n  "label": "Human-readable description",\n  "data": { ... parameters ... }\n}\n[/action]\n\n` +
     `The user will see a confirmation card and must approve before the action is executed. You can include multiple [action] blocks in a single response to perform several actions at once.`
   );
 }

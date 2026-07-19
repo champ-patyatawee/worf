@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { getActionSystemPrompt } from "./okrActionEngine";
+import { getReadCapabilitiesPrompt, getOkrActionPrompt } from "./okrActionEngine";
+import { getNoteActionPrompt } from "./notesActionEngine";
 
 export interface ChatSession {
   id: string;
@@ -237,16 +238,28 @@ export const chatSessionStore = {
 
     if (contextSources?.notes) {
       try {
-        const noteResults = await invoke<any[]>("search_notes", { query: content });
-        const topNotes = noteResults.slice(0, 3);
+        // Fetch most recent notes and folders for context enrichment
+        const [allNotes, folders] = await Promise.all([
+          invoke<any[]>("list_notes", {}),
+          invoke<any[]>("list_folders"),
+        ]);
+        const folderMap = Object.fromEntries(
+          (folders || []).map((f: any) => [f.id, f.name])
+        );
+        const topNotes = allNotes.slice(0, 3);
         if (topNotes.length > 0) {
-          const excerpts = topNotes.map((n: any) =>
-            `- ${n.title}${n.tags ? ` (tags: ${n.tags})` : ""}\n  ${n.snippet || "(no preview available)"}`
-          );
-          contextParts.push(`## Relevant Notes\n${excerpts.join("\n\n")}`);
+          const excerpts = topNotes.map((n: any) => {
+            const folderName = n.folder_id ? folderMap[n.folder_id] || null : null;
+            let line = `- ${n.title} [ID: ${n.id}]`;
+            if (folderName) line += ` (folder: ${folderName})`;
+            if (n.tags) line += ` (tags: ${n.tags})`;
+            line += `\n  ${(n.content || "").substring(0, 200)}`;
+            return line;
+          });
+          contextParts.push(`## Recent Notes\n${excerpts.join("\n\n")}`);
         }
       } catch (e: any) {
-        console.warn("Failed to search notes:", e.message);
+        console.warn("Failed to fetch notes:", e.message);
       }
     }
 
@@ -333,7 +346,9 @@ export const chatSessionStore = {
         const tpl = templates.find((t: any) => t.id === currentSession.prompt_template_id);
         if (tpl) systemPrompt = tpl.content;
       }
-      systemPrompt += getActionSystemPrompt();
+      systemPrompt += getReadCapabilitiesPrompt();
+      systemPrompt += getOkrActionPrompt();
+      systemPrompt += getNoteActionPrompt();
 
       const history = await invoke<ChatMessage[]>("get_chat_messages", { chatId: sessionId, before: null, limit: 50 });
       const apiMessages: { role: string; content: string }[] = [

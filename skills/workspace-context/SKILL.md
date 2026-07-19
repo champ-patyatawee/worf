@@ -60,6 +60,7 @@ Use when working on the AI Chat context system — adding new context sources, m
 |------|------|
 | `src/pages/chat/ChatSessionPage.tsx` | Settings panel with 3 checkboxes; `contextSources` state passed to `handleSendMessage()` |
 | `src/stores/chatSessionStore.ts` | `sendMessage()` method accepts `contextSources`, conditionally invokes backend commands, builds system message context |
+| `src/stores/notesActionEngine.ts` | Note/folder action resolvers, execution, and system prompt |
 
 ### Context Sources (3 checkboxes)
 
@@ -311,6 +312,8 @@ Every context source gathering block should:
 
 10. **All `contextSources` related state is local to `ChatSessionPage.tsx`.** It is NOT persisted across sessions or page reloads. If persistence is needed later, it would need to be saved/restored from the backend or `localStorage`.
 
+11. **Note IDs in action blocks can be titles, slugs, or UUIDs.** The note action resolver uses `get_note(id_or_slug)` which handles all three forms. If that lookup fails, it falls back to fuzzy-matching against the full note list from `list_notes`. Folder names are resolved similarly via `list_folders`. If a note or folder can't be found, the resolver returns a descriptive error rather than silently failing.
+
 ---
 
 ## OKR Actions (Read-Write)
@@ -347,7 +350,7 @@ The AI can now not only read OKRs but also propose creating, updating, and delet
 | File | Purpose |
 |------|---------|
 | `src/stores/okrActionEngine.ts` | Parse action blocks, strip from content, execute via invoke |
-| `src/stores/chatSessionStore.ts` | System prompt includes `getActionSystemPrompt()` |
+| `src/stores/chatSessionStore.ts` | System prompt split into three functions: `getReadCapabilitiesPrompt()`, `getOkrActionPrompt()`, and `getNoteActionPrompt()` |
 | `src/components/chat/AIMessage.tsx` | Renders action cards after AI messages |
 | `src/components/chat/OkrActionCard.tsx` | Confirmation card UI (pending/executing/done/error states) |
 
@@ -401,4 +404,102 @@ User clicks Confirm
 5. **The system prompt is modified** to tell the AI about available actions — this may affect how the AI responds
 6. **All invoke calls use camelCase parameter names** (matching existing Rust backend conventions)
 7. **No backend changes were needed** — all existing Rust commands are reused
+8. **Action parsing is done with a simple regex** — malformed JSON inside `[action]` blocks is silently skipped
+
+---
+
+## Note & Folder Actions (Read-Write)
+
+### Description
+
+The AI can create, update, delete, and reorganize notes and folders using structured `[action]` blocks. The frontend parses these blocks and shows confirmation cards (same pattern as OKR Actions). Note/folder IDs can be titles or slugs — the resolver handles resolution via `get_note` (which accepts `id_or_slug`) or fuzzy-matches against all notes via `list_notes`.
+
+### Supported Actions
+
+| Action Type | Invoke Command | Description |
+|-------------|---------------|-------------|
+| `create_note` | `create_note` | Create a new note |
+| `update_note` | `update_note` | Update note title, content, or tags |
+| `delete_note` | `delete_note` | Delete a note |
+| `move_note` | `move_note` | Move note to a folder |
+| `create_folder` | `create_folder` | Create a new folder |
+| `rename_folder` | `rename_folder` | Rename a folder |
+| `delete_folder` | `delete_folder` | Delete a folder |
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/stores/notesActionEngine.ts` | Note/folder action resolvers, execution, and system prompt |
+| `src/stores/chatSessionStore.ts` | System prompt includes `getNoteActionPrompt()` alongside `getReadCapabilitiesPrompt()` and `getOkrActionPrompt()` |
+| `src/components/chat/AIMessage.tsx` | Renders action cards (both OKR and Note actions) after AI messages |
+| `src/components/chat/OkrActionCard.tsx` | Reused confirmation card UI (pending/executing/done/error states) for note actions as well |
+
+### System Prompt Architecture
+
+The system prompt was split into three focused functions to keep each concern isolated:
+
+1. **`getReadCapabilitiesPrompt()`** — Describes what the AI can read from workspace context (notes, OKRs, web search results). Always included in the system prompt.
+2. **`getOkrActionPrompt()`** — Describes OKR write actions (`create_objective`, `update_key_result`, etc.). Included only when OKRs are available.
+3. **`getNoteActionPrompt()`** — Describes note/folder write actions (`create_note`, `update_note`, `delete_note`, `move_note`, `create_folder`, `rename_folder`, `delete_folder`). Included only when notes are available.
+
+This architecture keeps the prompts modular — each action set can be independently added or removed from the system prompt depending on what data sources are enabled.
+
+### Data Flow
+
+```
+User sends: "Create a note about the new API design"
+  │
+  ▼
+sendMessage() → AI generates:
+  "I'll create that note. [action]{...}[/action]"
+  │
+  ▼
+Message saved to DB (raw content with action blocks)
+  │
+  ▼
+AIMessage.tsx renders:
+  1. stripActionBlocks(content) → clean markdown
+  2. parseActions(content) → ActionCard[] (both OKR and Note actions)
+  │
+  ▼
+User clicks Confirm
+  → notesActionEngine.executeAction(action)
+    → invoke("create_note", data)
+    → Card shows ✅ Done
+```
+
+### Action Block Format
+
+```json
+[action]
+{
+  "type": "create_note",
+  "label": "Create note: New API Design",
+  "data": {
+    "title": "New API Design",
+    "content": "We decided to use REST over GraphQL for the new API...",
+    "tags": ["api", "architecture"]
+  }
+}
+[/action]
+```
+
+### Note/Folder Resolution
+
+Note and folder IDs in action blocks can be provided as titles or slugs. The resolution process:
+
+1. **For notes:** The resolver first tries `get_note(id_or_slug)` which handles both by searching title and slug fields. If that fails, it falls back to fuzzy-matching against all notes returned by `list_notes`.
+2. **For folders:** Folder names are resolved similarly via `list_folders` — the name is matched against the folder list.
+3. If a note or folder can't be found by the resolver, the action returns a descriptive error explaining what was attempted and what matches (if any) were found nearby.
+
+### Important Gotchas
+
+1. **Actions are parsed at render time, not at stream time** — same pattern as OKR actions
+2. **Multiple action blocks can be in one response** — each gets its own card; OKR and Note action blocks can coexist in the same message
+3. **Actions are transient** — once confirmed or cancelled, the state is local to the component
+4. **On page refresh, old action blocks in message history will show as new cards** (user can cancel them)
+5. **Note IDs are resolved flexibly** — titles, slugs, or UUIDs all work via `get_note` and fuzzy fallback
+6. **Folder names are resolved by name** — matched against the `list_folders` output
+7. **`move_note` requires a valid target folder** — if the folder name can't be resolved, the action returns an error
 8. **Action parsing is done with a simple regex** — malformed JSON inside `[action]` blocks is silently skipped
