@@ -8,76 +8,110 @@ metadata:
 ---
 
 ## What I do
-- Build and maintain the **Context Sources** feature in the AI Chat settings panel
-- Add checkboxes for **Notes**, **OKRs**, and **Web Search** that the user can toggle on/off
+- Build and maintain the **Context Sources** feature in the AI Chat settings panel (4 tools: Notes, OKRs, Web Search, Projects)
+- Implement **action engines** for 3 categories: OKR actions, Note & Folder actions, and Project (board/task/sprint) actions
+- Add checkboxes for **Notes**, **OKRs**, **Web Search**, and **Projects** that the user can toggle on/off — persisted to SQLite via `toolsStore.ts`
 - When a user sends a message, gather enabled context sources and inject them as system messages before the AI responds
-- Reuse existing backend commands (`search_notes`, `list_objectives`, `fetch_urls`) — no new Rust commands needed
+- Reuse existing backend commands (`search_notes`, `list_objectives`, `fetch_urls`, `list_boards`) — no new Rust commands needed
 - Keep errors in context gathering non-blocking (caught and logged, never crash the chat)
+- Execute structured `[action]` blocks proposed by the AI — show **thinking collapsibles** during streaming, render **confirm/cancel cards** after streaming completes, resolve IDs flexibly (names or UUIDs), and invoke backend commands on confirm
 
 ## When to use me
-Use when working on the AI Chat context system — adding new context sources, modifying the settings panel, changing context-gathering logic in `sendMessage()`, or fixing how workspace data is injected into the LLM prompt. Invoke this skill whenever files under `src/pages/chat/ChatSessionPage.tsx` (context source checkboxes), `src/stores/chatSessionStore.ts` (`sendMessage()` context gathering), or the `search_notes`/`list_objectives`/`fetch_urls` Rust commands are involved.
+Use when working on the AI Chat context system — adding new context sources, modifying the settings panel, changing context-gathering logic in `sendMessage()`, or fixing how workspace data is injected into the LLM prompt. Also use when working on any of the three action engines (OKR, Note/Folder, or Project actions), ID resolution logic, UI features like thinking collapsibles or confirm/cancel cards, or tool checkbox persistence. Invoke this skill whenever files under `src/pages/chat/ChatSessionPage.tsx` (context source checkboxes), `src/stores/chatSessionStore.ts` (`sendMessage()` context gathering), `src/stores/toolsStore.ts` (tool persistence), `src/stores/okrActionEngine.ts`, `src/stores/notesActionEngine.ts`, `src/stores/projectActionEngine.ts`, `src/components/chat/AIMessage.tsx`, `src/components/chat/OkrActionCard.tsx`, or the `search_notes`/`list_objectives`/`fetch_urls`/`list_boards` Rust commands are involved.
 
 ## Architecture
 
 ### Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│  Settings Panel (ChatSessionPage.tsx)                            │
-│  ┌─────────────────────────────────────┐                        │
-│  │ Context Sources                     │                        │
-│  │ ☑ Notes                             │                        │
-│  │ ☑ OKRs                              │  ← user toggles these  │
-│  │ ☐ Web Search                        │                        │
-│  └─────────────────────────────────────┘                        │
-│         │                                                       │
-│         ▼ contextSources state                                  │
-│  ┌─────────────────────────────────────┐                        │
-│  │ sendMessage(sessionId, content,     │                        │
-│  │   providerId?, contextSources?)     │                        │
-│  │                                     │                        │
-│  │  if webSearch → invoke("fetch_urls")│                        │
-│  │  if notes     → invoke("search_notes")                       │
-│  │  if okrs      → invoke("list_objectives")                    │
-│  │                                     │                        │
-│  │  → Build workspaceContext string    │                        │
-│  │  → Inject as system message         │                        │
-│  └──────────┬──────────────────────────┘                        │
-│             ▼                                                   │
-│  ┌─────────────────────────────────────┐                        │
-│  │ LLM API (OpenAI-compatible)         │                        │
-│  │  [system] You are a helpful...      │                        │
-│  │  [system] [URL context block]       │                        │
-│  │  [system] [Notes + OKRs context]    │                        │
-│  │  [user]   User's message            │                        │
-│  └─────────────────────────────────────┘                        │
-└─────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────┐
+│  Settings Panel (ChatSessionPage.tsx) ← toolsStore.ts (SQLite sync)  │
+│  ┌─────────────────────────────────────┐                              │
+│  │ Context Sources                     │                              │
+│  │ ☑ Notes                             │                              │
+│  │ ☑ OKRs                              │  ← user toggles these      │
+│  │ ☐ Web Search                        │  → persisted via toolsStore │
+│  │ ☐ Projects                          │                              │
+│  └─────────────────────────────────────┘                              │
+│         │                                                             │
+│         ▼ contextSources state                                        │
+│  ┌─────────────────────────────────────────┐                          │
+│  │ sendMessage(sessionId, content,         │                          │
+│  │   providerId?, contextSources?)         │                          │
+│  │                                         │                          │
+│  │  if webSearch → invoke("fetch_urls")    │                          │
+│  │  if notes     → invoke("search_notes")  │                          │
+│  │  if okrs      → invoke("list_objectives")                          │
+│  │  if projects  → invoke("list_boards")   │                          │
+│  │                                         │                          │
+│  │  → Build workspaceContext string        │                          │
+│  │  → Inject as system message             │                          │
+│  └────────────┬────────────────────────────┘                          │
+│               ▼                                                       │
+│  ┌─────────────────────────────────────────┐                          │
+│  │ LLM API (OpenAI-compatible)             │                          │
+│  │  [system] getReadCapabilitiesPrompt()   │                          │
+│  │  [system] getOkrActionPrompt() (if OKRs)│                          │
+│  │  [system] getNoteActionPrompt() (notes) │                          │
+│  │  [system] getProjectActionPrompt() (proj)│                         │
+│  │  [system] [URL context block]           │                          │
+│  │  [system] [Notes + OKRs + Projects ctx] │                          │
+│  │  [user]   User's message + [action]...  │                          │
+│  └─────────────────────────────────────────┘                          │
+│               │                                                       │
+│               ▼                                                       │
+│  ┌─────────────────────────────────────────┐                          │
+│  │ AIMessage.tsx renders response          │                          │
+│  │  1. Strip [action] blocks from display  │                          │
+│  │  2. Show thinking collapsible (raw JSON)│                          │
+│  │  3. Render OkrActionCard per action     │                          │
+│  │  4. User clicks Confirm / Cancel        │                          │
+│  │     → executeAction() → invoke()        │                          │
+│  └─────────────────────────────────────────┘                          │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key Files
 
 | File | Role |
 |------|------|
-| `src/pages/chat/ChatSessionPage.tsx` | Settings panel with 3 checkboxes; `contextSources` state passed to `handleSendMessage()` |
-| `src/stores/chatSessionStore.ts` | `sendMessage()` method accepts `contextSources`, conditionally invokes backend commands, builds system message context |
-| `src/stores/notesActionEngine.ts` | Note/folder action resolvers, execution, and system prompt |
+| `src/stores/toolsStore.ts` | Tool checkbox persistence — reads/writes the 4 tool states to SQLite `settings` table via `invoke("get_setting")`/`invoke("set_setting")` |
+| `src/pages/chat/ChatSessionPage.tsx` | Settings panel with 4 checkboxes; `contextSources` state passed to `handleSendMessage()`; loads/saves to `toolsStore` |
+| `src/stores/chatSessionStore.ts` | `sendMessage()` method accepts `contextSources`, conditionally invokes backend commands, builds system message context; houses the 4 system prompt functions |
+| `src/stores/okrActionEngine.ts` | Core engine: parses/strips all `[action]` blocks, dispatches execution for OKR + Note + Project actions; houses `getOkrActionPrompt()`, `getReadCapabilitiesPrompt()`, `getProjectActionPrompt()` |
+| `src/stores/notesActionEngine.ts` | Note/folder ID resolvers, note action execution, `getNoteActionPrompt()` |
+| `src/stores/projectActionEngine.ts` | Board/task/sprint ID resolvers, project action execution, `getProjectActionPrompt()` |
 
-### Context Sources (3 checkboxes)
+### Tools Overview
 
-| Source | Default | Backend Command | What It Does |
-|--------|---------|-----------------|--------------|
-| **Notes** | ON | `invoke("search_notes", { query })` | Searches notes via SQLite `LIKE`, takes top 3 results, injects as "Relevant Notes" context |
-| **OKRs** | ON | `invoke("list_objectives", { quarter, year })` | Fetches current quarter objectives (auto-detected), injects as "Current OKRs" context |
-| **Web Search** | OFF | `invoke("fetch_urls", { urls })` | Detects URLs in the message via regex, fetches each URL's HTML content, injects as context block |
+| Tool | Default | What It Does |
+|------|---------|-------------|
+| ☑ Notes | ON | 3 most recent notes with ID, title, folder, tags, content |
+| ☑ OKRs | ON | Objectives with key results (IDs, progress, values, confidence) |
+| ☐ Web Search | OFF | Detects URLs, fetches HTML, injects as context |
+| ☐ Projects | OFF | Boards with tasks grouped by status, sprint, due dates |
 
 ### State Shape
 
 ```typescript
-// In ChatSessionPage.tsx
-const [contextSources, setContextSources] = useState({
+// In toolsStore.ts (persisted to SQLite settings table)
+interface ToolsState {
+  notes: boolean;    // default: true
+  okrs: boolean;     // default: true
+  webSearch: boolean; // default: false
+  projects: boolean;  // default: false
+}
+
+// toolsStore reads/writes via:
+//   invoke("get_setting", { key: "tools" }) → ToolsState
+//   invoke("set_setting", { key: "tools", value: JSON.stringify(state) })
+
+// In ChatSessionPage.tsx — loaded from toolsStore on mount
+const [contextSources, setContextSources] = useState<ToolsState>({
   notes: true,
   okrs: true,
   webSearch: false,
+  projects: false,
 });
 
 // Passed to sendMessage
@@ -88,7 +122,7 @@ async sendMessage(
   sessionId: string,
   content: string,
   providerId?: string,
-  contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean }
+  contextSources?: ToolsState
 )
 ```
 
@@ -143,7 +177,7 @@ chatSessionStore.sendMessage(sessionId, content, providerId, contextSources)
 
 ### Settings Panel UI
 
-The checkboxes are rendered in the settings panel (gear icon) inside `ChatSessionPage.tsx`:
+The checkboxes are rendered in the settings panel (gear icon) inside `ChatSessionPage.tsx`. State is synced with `toolsStore` (persisted to SQLite):
 
 ```tsx
 {/* ── Context Sources ── */}
@@ -154,18 +188,39 @@ The checkboxes are rendered in the settings panel (gear icon) inside `ChatSessio
   <div className="space-y-2">
     <label className="flex items-center gap-2 cursor-pointer">
       <input type="checkbox" checked={contextSources.notes}
-        onChange={(e) => setContextSources(prev => ({ ...prev, notes: e.target.checked }))} />
+        onChange={(e) => {
+          const next = { ...contextSources, notes: e.target.checked };
+          setContextSources(next);
+          toolsStore.saveTools(next);
+        }} />
       <span className="text-xs font-medium">Notes</span>
     </label>
     <label className="flex items-center gap-2 cursor-pointer">
       <input type="checkbox" checked={contextSources.okrs}
-        onChange={(e) => setContextSources(prev => ({ ...prev, okrs: e.target.checked }))} />
+        onChange={(e) => {
+          const next = { ...contextSources, okrs: e.target.checked };
+          setContextSources(next);
+          toolsStore.saveTools(next);
+        }} />
       <span className="text-xs font-medium">OKRs</span>
     </label>
     <label className="flex items-center gap-2 cursor-pointer">
       <input type="checkbox" checked={contextSources.webSearch}
-        onChange={(e) => setContextSources(prev => ({ ...prev, webSearch: e.target.checked }))} />
+        onChange={(e) => {
+          const next = { ...contextSources, webSearch: e.target.checked };
+          setContextSources(next);
+          toolsStore.saveTools(next);
+        }} />
       <span className="text-xs font-medium">Web Search</span>
+    </label>
+    <label className="flex items-center gap-2 cursor-pointer">
+      <input type="checkbox" checked={contextSources.projects}
+        onChange={(e) => {
+          const next = { ...contextSources, projects: e.target.checked };
+          setContextSources(next);
+          toolsStore.saveTools(next);
+        }} />
+      <span className="text-xs font-medium">Projects</span>
     </label>
   </div>
   <p className="text-[10px] mt-1.5" style={{ color: "var(--color-text-tertiary)" }}>
@@ -235,26 +290,59 @@ if (workspaceContext) {
 
 ## Adding a New Context Source
 
-To add a 4th checkbox (e.g., "Tasks" or "Calendar"):
+To add a new checkbox (e.g., "Calendar"):
 
-### 1. Add a new state field in `ChatSessionPage.tsx`
+### 1. Update the `ToolsState` interface in `toolsStore.ts` and the default state
 
 ```typescript
-const [contextSources, setContextSources] = useState({
+// In toolsStore.ts
+interface ToolsState {
+  notes: boolean;
+  okrs: boolean;
+  webSearch: boolean;
+  projects: boolean;
+  calendar: boolean;  // ← new source
+}
+
+const defaultTools: ToolsState = {
   notes: true,
   okrs: true,
   webSearch: false,
-  tasks: false,   // ← new source, default OFF
-});
+  projects: false,
+  calendar: false,    // ← default OFF
+};
 ```
 
-### 2. Add a checkbox in the settings panel
+### 2. Add a new state field in `ChatSessionPage.tsx` and load from `toolsStore`
+
+```typescript
+const [contextSources, setContextSources] = useState<ToolsState>({
+  notes: true,
+  okrs: true,
+  webSearch: false,
+  projects: false,
+  calendar: false,   // ← new source
+});
+
+// On mount, load persisted state from toolsStore
+useEffect(() => {
+  toolsStore.loadTools().then(state => {
+    if (state) setContextSources(state);
+  });
+}, []);
+```
+
+### 3. Add a checkbox in the settings panel
 
 ```tsx
 <label className="flex items-center gap-2 cursor-pointer">
-  <input type="checkbox" checked={contextSources.tasks}
-    onChange={(e) => setContextSources(prev => ({ ...prev, tasks: e.target.checked }))} />
-  <span className="text-xs font-medium">Tasks</span>
+  <input type="checkbox" checked={contextSources.calendar}
+    onChange={(e) => {
+      const next = { ...contextSources, calendar: e.target.checked };
+      setContextSources(next);
+      toolsStore.saveTools(next);  // ← persist to SQLite
+    }} />
+  <span className="text-xs font-medium">Calendar</span>
 </label>
 ```
 
@@ -289,6 +377,36 @@ Every context source gathering block should:
 | `search_notes` | `commands/notes.rs` | `(query: String) → Vec<SearchResult>` | SQLite `LIKE` search on note title + content, limited to 20 results |
 | `list_objectives` | `commands/okrs.rs` | `(quarter: String, year: i32) → Vec<Objective>` | Lists objectives for a given quarter/year with progress |
 | `fetch_urls` | `commands/url_fetch.rs` | `(urls: Vec<String>) → Vec<FetchResult>` | Fetches URLs via reqwest, parses HTML, truncates to 5000 chars |
+| `list_boards` | `commands/projects.rs` | `() → Vec<Board>` | Lists all kanban boards with tasks grouped by status, sprint info, due dates |
+
+## Tool Persistence (toolsStore.ts)
+
+The 4 context source checkboxes are persisted to SQLite via the `settings` table using `toolsStore.ts`:
+
+### Architecture
+
+```
+toolsStore.ts
+  │
+  ├── loadTools() → invoke("get_setting", { key: "tools" })
+  │     └── Returns JSON string → parsed to ToolsState
+  │
+  └── saveTools(state) → invoke("set_setting", {
+  │       key: "tools",
+  │       value: JSON.stringify(state)
+  │   })
+  │
+  └── toolsStore.tools$ → Observable<ToolsState>
+        └── ChatSessionPage.tsx subscribes on mount
+```
+
+### Key Behavior
+
+1. **Load on mount** — `ChatSessionPage.tsx` calls `toolsStore.loadTools()` on mount to restore previous selections
+2. **Save on change** — Every checkbox `onChange` handler calls `toolsStore.saveTools(next)` with the full state object
+3. **Reactive** — `toolsStore.tools$` is an observable; components can subscribe to react to tool state changes
+4. **Graceful fallback** — If the SQLite `settings` table doesn't exist or the key is missing, `loadTools()` returns the default state (notes+okrs ON, webSearch+projects OFF)
+5. **No migration needed** — The store simply reads/writes a JSON blob; adding new tools just means adding a field to the interface
 
 ## Important Gotchas
 
@@ -313,6 +431,24 @@ Every context source gathering block should:
 10. **All `contextSources` related state is local to `ChatSessionPage.tsx`.** It is NOT persisted across sessions or page reloads. If persistence is needed later, it would need to be saved/restored from the backend or `localStorage`.
 
 11. **Note IDs in action blocks can be titles, slugs, or UUIDs.** The note action resolver uses `get_note(id_or_slug)` which handles all three forms. If that lookup fails, it falls back to fuzzy-matching against the full note list from `list_notes`. Folder names are resolved similarly via `list_folders`. If a note or folder can't be found, the resolver returns a descriptive error rather than silently failing.
+
+12. **`toolsStore` persists to the `settings` table with key `"tools"`.** The value is a JSON string of the `ToolsState` object. All 4 fields must be present. If a field is missing (e.g., after adding a new tool), it defaults to `false`.
+
+13. **The action prompt functions are split into 4 separate functions:** `getReadCapabilitiesPrompt()` (always included), `getOkrActionPrompt()` (included when OKRs are available), `getNoteActionPrompt()` (included when notes are available), and `getProjectActionPrompt()` (included when projects are available). This modular architecture keeps each prompt concern isolated.
+
+14. **All 3 action types can coexist in a single AI response.** OKR, Note, and Project action blocks can appear in the same message. Each gets its own confirmation card, and all route through `okrActionEngine.executeAction()` which dispatches to the appropriate engine.
+
+15. **`executedActions` Set in the store prevents re-triggering after page switches.** Once an action card is confirmed, its `action.id` is added to an `executedActions` Set. If the user navigates away and comes back, the card shows its final state (✅ Done / ❌ Error) instead of allowing re-execution.
+
+16. **Thinking collapsibles show raw `[action]` JSON during streaming.** As the AI streams tokens, `AIMessage.tsx` detects `[action]` blocks and wraps them in a `<details>` element labeled "Show thinking..." that auto-collapses once streaming completes. Users can expand it to see the raw JSON the AI generated.
+
+17. **Sprint IDs are resolved by name or UUID.** `resolveSprintId()` searches all boards' sprints and matches by UUID, exact name, or normalized name (case-insensitive, trimmed). If no match is found, it returns an error with the list of available sprints.
+
+18. **Sprint creation auto-defaults dates.** When `create_sprint` is called without explicit `startDate`/`endDate`, the engine defaults to `startDate: today`, `endDate: today + 14 days`. This matches the standard 2-week sprint cadence.
+
+19. **Task status values are strictly `"todo"`, `"in_progress"`, or `"done"`.** The backend validates against these three enum values. The `move_task` action uses these exact status values. Any other value (e.g., `"backlog"`, `"in review"`) will be rejected by the backend.
+
+20. **Projects context shows only tasks due within the next 7 days.** When the Projects context source is enabled, the context injection filters tasks to those with `dueDate` within the next 7 days. This limits token usage and keeps the AI focused on upcoming work.
 
 ---
 
@@ -350,7 +486,7 @@ The AI can now not only read OKRs but also propose creating, updating, and delet
 | File | Purpose |
 |------|---------|
 | `src/stores/okrActionEngine.ts` | Parse action blocks, strip from content, execute via invoke |
-| `src/stores/chatSessionStore.ts` | System prompt split into three functions: `getReadCapabilitiesPrompt()`, `getOkrActionPrompt()`, and `getNoteActionPrompt()` |
+| `src/stores/chatSessionStore.ts` | System prompt split into four functions: `getReadCapabilitiesPrompt()`, `getOkrActionPrompt()`, `getNoteActionPrompt()`, and `getProjectActionPrompt()` |
 | `src/components/chat/AIMessage.tsx` | Renders action cards after AI messages |
 | `src/components/chat/OkrActionCard.tsx` | Confirmation card UI (pending/executing/done/error states) |
 
@@ -437,11 +573,12 @@ The AI can create, update, delete, and reorganize notes and folders using struct
 
 ### System Prompt Architecture
 
-The system prompt was split into three focused functions to keep each concern isolated:
+The system prompt is split into four focused functions to keep each concern isolated:
 
-1. **`getReadCapabilitiesPrompt()`** — Describes what the AI can read from workspace context (notes, OKRs, web search results). Always included in the system prompt.
+1. **`getReadCapabilitiesPrompt()`** — Describes what the AI can read from workspace context (notes, OKRs, projects board data, web search results). Always included in the system prompt.
 2. **`getOkrActionPrompt()`** — Describes OKR write actions (`create_objective`, `update_key_result`, etc.). Included only when OKRs are available.
 3. **`getNoteActionPrompt()`** — Describes note/folder write actions (`create_note`, `update_note`, `delete_note`, `move_note`, `create_folder`, `rename_folder`, `delete_folder`). Included only when notes are available.
+4. **`getProjectActionPrompt()`** — Describes project write actions (`create_board`, `delete_board`, `create_task`, `update_task`, `move_task`, `delete_task`, `create_sprint`, `start_sprint`, `complete_sprint`). Included only when projects are available.
 
 This architecture keeps the prompts modular — each action set can be independently added or removed from the system prompt depending on what data sources are enabled.
 
@@ -503,3 +640,173 @@ Note and folder IDs in action blocks can be provided as titles or slugs. The res
 6. **Folder names are resolved by name** — matched against the `list_folders` output
 7. **`move_note` requires a valid target folder** — if the folder name can't be resolved, the action returns an error
 8. **Action parsing is done with a simple regex** — malformed JSON inside `[action]` blocks is silently skipped
+
+---
+
+## Project Actions (Boards, Tasks & Sprints)
+
+### Description
+
+The AI can now read and manage kanban boards, tasks, and sprints using structured `[action]` blocks. The frontend parses these blocks and shows confirmation cards (same pattern as OKR and Note Actions). Board IDs and task IDs can be names/titles or UUIDs — the resolver handles resolution via `get_board` (which accepts `id_or_slug`) or fuzzy-matches against all boards/tasks.
+
+### Supported Actions
+
+| Action Type | Invoke Command | Description |
+|-------------|---------------|-------------|
+| `create_board` | `create_board` | Create a new kanban board |
+| `delete_board` | `delete_board` | Delete a board |
+| `create_task` | `create_task` | Create a task in a board |
+| `update_task` | `update_task` | Update task fields |
+| `move_task` | `move_task` | Move task between status columns |
+| `delete_task` | `delete_task` | Delete a task |
+| `create_sprint` | `create_sprint` | Create a sprint for a board |
+| `start_sprint` | `start_sprint` | Start a sprint (planning → active) |
+| `complete_sprint` | `complete_sprint` | Complete a sprint (unfinished → backlog) |
+
+### Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/stores/projectActionEngine.ts` | Board/task/sprint resolvers, `executeProjectAction()`, `getProjectActionPrompt()`, and `parseProjectActions()` |
+| `src/stores/okrActionEngine.ts` | Extended `executeAction()` with project action cases; imports `executeProjectAction` from `projectActionEngine` |
+
+### Data Flow
+
+```
+User sends: "Add a task to my board"
+  │
+  ▼
+sendMessage() → AI generates:
+  "I'll create that task. [action]{...}[/action]"
+  │
+  ▼
+Message saved to DB (raw content with action blocks)
+  │
+  ▼
+AIMessage.tsx renders:
+  1. stripActionBlocks(content) → clean markdown
+  2. parseActions(content) → ActionCard[] (OKR, Note, and Project actions)
+  │
+  ▼
+User clicks Confirm
+  → okrActionEngine.executeAction(action)
+    → dispatch to executeProjectAction(action.type, action.data, action.label)
+      → invoke("create_task", data)
+    → Card shows ✅ Done
+```
+
+### Important Gotchas
+
+1. **Board names can be used instead of UUIDs** — The resolver first tries `get_board(id_or_slug)` which handles both UUID and slug/title lookup. If that fails, it falls back to fuzzy-matching against all boards from `list_boards`.
+
+2. **Task titles can be used instead of UUIDs** — `resolveTaskId()` searches all boards' tasks (fetched via `get_board` on each board) and matches by UUID, exact title, or normalized title. An optional `boardId` parameter can scope the search to a single board.
+
+3. **Task priority accepts only "low", "medium", or "high"** — Do not use "urgent", "critical", or other values. The backend validates against these three values.
+
+4. **Task status accepts only "todo", "in_progress", or "done"** — These are the three kanban column statuses. The `move_task` action also uses these exact values.
+
+5. **Projects context is OFF by default** — The "Projects" context source checkbox must be enabled in the AI Chat settings (Tools → AI Chat → Context Sources). It is not enabled by default like Notes and OKRs.
+
+6. **Due tasks show next 7 days only** — When the projects context source is enabled, only tasks due within the next 7 days are injected into the AI's context. This limits token usage and keeps the prompt focused on upcoming work.
+
+7. **Actions are parsed at render time, not at stream time** — Same pattern as OKR and Note actions. Raw `[action]` blocks are stored in the message content.
+
+8. **Project action blocks can coexist with OKR and Note action blocks** — All three types are parsed and rendered together in `AIMessage.tsx`, each getting its own confirmation card.
+
+9. **Project actions route through `okrActionEngine.executeAction()`** — The okrActionEngine imports `executeProjectAction` from `projectActionEngine` and dispatches project action types to it, keeping the execution unified in one place.
+
+10. **`start_sprint` and `complete_sprint` take a sprint name or UUID** — The `id` parameter can be a sprint name (fuzzy-matched) or a UUID. There is no separate resolver for sprint IDs currently — it is passed directly to the backend invoke.
+
+---
+
+## ID Resolution
+
+All action blocks accept flexible identifiers — names, titles, slugs, or UUIDs — for notes, folders, boards, tasks, and sprints. The resolvers attempt multiple lookup strategies before returning an error.
+
+### How ID Resolution Works
+
+Every resolver follows a two-phase strategy:
+
+1. **Direct lookup** — Try `get_note(id_or_slug)` or `get_board(id_or_slug)` which match against UUID, title, and slug fields.
+2. **Fuzzy fallback** — If direct lookup fails, fetch the full list (`list_notes`, `list_folders`, `list_boards`) and attempt case-insensitive, trimmed matching against names/titles. If multiple close matches are found, return a descriptive error listing available options.
+
+### Resolvers
+
+| Resolver | File | Accepts | Fallback |
+|----------|------|---------|----------|
+| `resolveNoteId()` | `notesActionEngine.ts` | UUID, title, slug | Fuzzy-match against `list_notes`; returns error with available notes if no match |
+| `resolveFolderId()` | `notesActionEngine.ts` | UUID, folder name | Fuzzy-match against `list_folders`; returns error with available folders if no match |
+| `resolveBoardId()` | `projectActionEngine.ts` | UUID, board name, slug | Fuzzy-match against `list_boards`; returns error with available boards if no match |
+| `resolveTaskId()` | `projectActionEngine.ts` | UUID, task title (optionally scoped to `boardId`) | Searches all tasks across boards via `get_board`; matches by UUID, exact title, or normalized title |
+| `resolveSprintId()` | `projectActionEngine.ts` | UUID, sprint name | Searches all boards' sprints; matches by UUID, exact name, or normalized name (case-insensitive, trimmed); returns error with available sprints if no match |
+
+### Error Format
+
+When a resolver cannot find a match, it returns an error object with:
+
+```typescript
+{
+  error: true,
+  message: "Could not find note with id or title 'My Note'",
+  available: ["Note A", "Note B", "Note C"]  // list of valid options
+}
+```
+
+This format allows the AI or the UI to present actionable suggestions to the user.
+
+---
+
+## UI Features
+
+The action system includes several UI features that control how `[action]` blocks are rendered and managed in the chat interface.
+
+### Thinking Collapsible
+
+As the AI streams tokens, `AIMessage.tsx` detects `[action]` blocks in the raw response and wraps them in a `<details>` element labeled **"Show thinking..."**. This gives the user visibility into the structured action data the AI is generating without cluttering the main message display.
+
+- **During streaming:** The collapsible is open by default so the user can watch the AI build the action JSON in real time.
+- **After streaming completes:** The collapsible auto-collapses, showing only the rendered confirmation card(s).
+- **Content:** Shows the raw `[action]` JSON inside a `<pre><code>` block for inspection.
+
+### Confirm/Cancel Cards
+
+Each parsed `[action]` block renders a dedicated **confirmation card** (`OkrActionCard.tsx`) with four visual states:
+
+| State | Display | Behavior |
+|-------|---------|----------|
+| **Pending** | Blue/neutral card with Confirm + Cancel buttons | User decides whether to execute |
+| **Executing** | Spinner / loading indicator | Action is being dispatched to the backend |
+| **Done** | Green card with ✅ checkmark | Action executed successfully |
+| **Error** | Red card with ❌ and error message | Action failed; error details shown |
+
+Cards are rendered below the AI message text (which has `[action]` blocks stripped). OKR, Note, and Project action cards all use the same `OkrActionCard` component and can coexist in the same message.
+
+### State Persistence
+
+| Mechanism | Location | Behavior |
+|-----------|----------|----------|
+| `executedActions` Set | `chatSessionStore.ts` | Prevents re-triggering an action after page navigation; once executed, the card shows ✅ Done / ❌ Error on re-render |
+| `toolsStore.tools$` | `toolsStore.ts` | Observable persists tool checkbox state (Notes/OKRs/Web Search/Projects) to SQLite `settings` table across sessions |
+| Message content in DB | `chat_message` table | Raw `[action]` blocks are stored in the message content — on page reload, old action blocks render as new cards (user can cancel) |
+
+### Card Lifecycle
+
+```
+AI streams response → [action] blocks detected
+         │
+         ▼
+Thinking collapsible renders (open during stream, auto-collapses after)
+         │
+         ▼
+Action cards render below message (pending state)
+         │
+         ▼
+User clicks Confirm → card shows spinner (executing state)
+         │
+         ▼
+Backend responds → card shows ✅ Done or ❌ Error
+         │
+         ▼
+action.id added to executedActions Set
+   → survives page navigation, prevents re-execution
+```

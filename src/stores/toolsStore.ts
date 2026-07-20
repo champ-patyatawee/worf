@@ -4,18 +4,21 @@ export interface ToolsState {
   notes: boolean;
   okrs: boolean;
   webSearch: boolean;
+  projects: boolean;
 }
 
 const KEYS: Record<keyof ToolsState, string> = {
   notes: "tool_notes",
   okrs: "tool_okrs",
   webSearch: "tool_web_search",
+  projects: "tool_projects",
 };
 
 const DEFAULTS: ToolsState = {
   notes: true,
   okrs: true,
   webSearch: false,
+  projects: false,
 };
 
 type Listener = () => void;
@@ -40,15 +43,17 @@ export const toolsStore = {
 
   async load() {
     try {
-      const [notes, okrs, webSearch] = await Promise.all([
+      const [notes, okrs, webSearch, projects] = await Promise.all([
         invoke<string | null>("get_setting", { key: KEYS.notes }),
         invoke<string | null>("get_setting", { key: KEYS.okrs }),
         invoke<string | null>("get_setting", { key: KEYS.webSearch }),
+        invoke<string | null>("get_setting", { key: KEYS.projects }),
       ]);
       state = {
         notes: notes !== null ? notes === "true" : DEFAULTS.notes,
         okrs: okrs !== null ? okrs === "true" : DEFAULTS.okrs,
         webSearch: webSearch !== null ? webSearch === "true" : DEFAULTS.webSearch,
+        projects: projects !== null ? projects === "true" : DEFAULTS.projects,
       };
     } catch (e) {
       console.warn("Failed to load tool settings, using defaults:", e);

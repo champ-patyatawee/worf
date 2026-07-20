@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getReadCapabilitiesPrompt, getOkrActionPrompt } from "./okrActionEngine";
 import { getNoteActionPrompt } from "./notesActionEngine";
+import { getProjectActionPrompt } from "./projectActionEngine";
 
 export interface ChatSession {
   id: string;
@@ -203,7 +204,7 @@ export const chatSessionStore = {
     sessionId: string,
     content: string,
     providerId?: string,
-    contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean }
+    contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean; projects?: boolean }
   ) {
     sendingSessions[sessionId] = true; error = null; emit();
 
@@ -303,6 +304,85 @@ export const chatSessionStore = {
       }
     }
 
+    // ── Projects context ──
+    if (contextSources?.projects) {
+      try {
+        const boards = await invoke<any[]>("list_boards");
+        // Fetch all sprints for name resolution
+        const allSprints: Record<string, string> = {};
+        try {
+          for (const b of boards) {
+            const sprints = await invoke<any[]>("list_sprints", { boardId: b.id }).catch(() => []);
+            for (const s of sprints) {
+              allSprints[s.id] = s.name;
+            }
+          }
+        } catch {}
+
+        const boardDetails = await Promise.all(
+          boards.map((b: any) =>
+            invoke<any>("get_board", { idOrSlug: b.id }).catch(() => null)
+          )
+        );
+
+        const projLines = boardDetails.filter(Boolean).map((b: any) => {
+          const tasks = b.tasks || [];
+          const lines: string[] = [];
+          lines.push(`- ${b.name} (ID: ${b.id})`);
+
+          if (tasks.length === 0) {
+            lines.push(`  (empty project)`);
+          } else {
+            // Group by status
+            const statusOrder = ["todo", "in_progress", "done"];
+            for (const status of statusOrder) {
+              const statusTasks = tasks.filter((t: any) => t.status === status);
+              if (statusTasks.length === 0) continue;
+              const label = status === "todo" ? "To Do" : status === "in_progress" ? "In Progress" : "Done";
+              lines.push(`  [${label}]`);
+              for (const t of statusTasks) {
+                let taskLine = `    - ${t.title}`;
+                if (t.priority && t.priority !== "medium") taskLine += ` (${t.priority})`;
+                if (t.due_date) taskLine += ` · due ${t.due_date}`;
+                if (t.sprint_id) {
+                  const sprintName = allSprints[t.sprint_id] || t.sprint_id;
+                  taskLine += ` · sprint: ${sprintName}`;
+                } else {
+                  taskLine += ` · backlog`;
+                }
+                lines.push(taskLine);
+              }
+            }
+          }
+          return lines.join("\n");
+        });
+
+        if (projLines.length > 0) {
+          contextParts.push(`## Projects Overview\n${projLines.join("\n")}`);
+        }
+
+        // Tasks due in next 7 days
+        const today = new Date().toISOString().split("T")[0];
+        const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
+        try {
+          const dueTasks = await invoke<any[]>("list_tasks_by_date_range", {
+            startDate: today,
+            endDate: nextWeek,
+          });
+          if (dueTasks.length > 0) {
+            const dueLines = dueTasks.map((t: any) =>
+              `- ${t.title} · due ${t.due_date} · ${t.priority} priority`
+            );
+            contextParts.push(`## Tasks Due Soon (next 7 days)\n${dueLines.join("\n")}`);
+          }
+        } catch {
+          // list_tasks_by_date_range may not exist yet
+        }
+      } catch (e: any) {
+        console.warn("Failed to fetch projects:", e.message);
+      }
+    }
+
     if (contextParts.length > 0) {
       workspaceContext =
         "The user has the following workspace data available. Use it to provide accurate, context-aware answers. When referencing notes or OKRs, mention them by name.\n\n" +
@@ -349,6 +429,7 @@ export const chatSessionStore = {
       systemPrompt += getReadCapabilitiesPrompt();
       systemPrompt += getOkrActionPrompt();
       systemPrompt += getNoteActionPrompt();
+      systemPrompt += getProjectActionPrompt();
 
       const history = await invoke<ChatMessage[]>("get_chat_messages", { chatId: sessionId, before: null, limit: 50 });
       const apiMessages: { role: string; content: string }[] = [
@@ -361,7 +442,7 @@ export const chatSessionStore = {
         apiMessages.push({ role: "system", content: contextBlock });
       }
 
-      // Inject workspace context (notes + OKRs)
+      // Inject workspace context (notes + OKRs + Projects)
       if (workspaceContext) {
         apiMessages.push({ role: "system", content: workspaceContext });
       }

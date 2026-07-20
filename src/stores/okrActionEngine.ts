@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { resolveNoteId, resolveFolderId } from "./notesActionEngine";
+import { executeProjectAction } from "./projectActionEngine";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -142,7 +143,11 @@ export interface OkrAction {
     | "create_objective" | "update_objective" | "delete_objective"
     | "create_key_result" | "update_key_result" | "delete_key_result"
     | "create_note" | "update_note" | "delete_note" | "move_note"
-    | "create_folder" | "rename_folder" | "delete_folder";
+    | "create_folder" | "rename_folder" | "delete_folder"
+    // Project actions
+    | "create_board" | "delete_board"
+    | "create_task" | "update_task" | "move_task" | "delete_task"
+    | "create_sprint" | "start_sprint" | "complete_sprint";
   label: string;
   data: Record<string, any>;
 }
@@ -338,6 +343,22 @@ export async function executeAction(action: OkrAction): Promise<OkrActionResult>
         break;
       }
 
+      // ── Project actions ──
+      case "create_board":
+      case "delete_board":
+      case "create_task":
+      case "update_task":
+      case "move_task":
+      case "delete_task":
+      case "create_sprint":
+      case "start_sprint":
+      case "complete_sprint": {
+        const projResult = await executeProjectAction({ type: action.type, data: action.data, label: action.label });
+        if (!projResult.success) return projResult;
+        result = projResult.data;
+        break;
+      }
+
       default:
         return {
           success: false,
@@ -377,7 +398,8 @@ export function getReadCapabilitiesPrompt(): string {
     `### READ — Available in your context above\n` +
     `The workspace data above contains:\n` +
     `- **Notes**: Recent notes with titles, tags, and content\n` +
-    `- **OKRs**: Objectives with key results, progress, current/target values, and IDs\n\n` +
+    `- **OKRs**: Objectives with key results, progress, current/target values, and IDs\n` +
+    `- **Projects**: Boards with task counts and tasks due soon\n\n` +
     `Use this data to answer questions about the user's notes and OKRs. For example:\n` +
     `- "List all my OKRs" → read the OKRs from the context\n` +
     `- "Find notes about X" → read the notes from the context\n` +

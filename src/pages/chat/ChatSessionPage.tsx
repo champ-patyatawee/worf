@@ -203,6 +203,15 @@ export function ChatSessionPage() {
                     />
                     <span className="text-xs font-medium" style={{ color: "var(--color-text-primary)" }}>Web Search</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={contextSources.projects}
+                      onChange={(e) => toolsStore.setTool("projects", e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-2 accent-[var(--color-accent-primary)]"
+                    />
+                    <span className="text-xs font-medium" style={{ color: "var(--color-text-primary)" }}>Projects</span>
+                  </label>
                 </div>
                 <p className="text-[10px] mt-1.5" style={{ color: "var(--color-text-tertiary)" }}>
                   Selected sources are gathered as context for each AI response
