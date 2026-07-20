@@ -1,4 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getReadCapabilitiesPrompt, getOkrActionPrompt } from "./okrActionEngine";
+import { getNoteActionPrompt } from "./notesActionEngine";
+import { getProjectActionPrompt } from "./projectActionEngine";
 
 export interface ChatSession {
   id: string;
@@ -84,6 +87,9 @@ let hasMore = false;
 let isLoadingMore = false;
 let error: string | null = null;
 
+// Track executed actions to prevent re-trigger after page switch
+const executedActions: Set<string> = new Set();
+
 function emit() { listeners.forEach((l) => l()); }
 
 function subscribe(l: Listener) { listeners.add(l); return () => { listeners.delete(l); }; }
@@ -104,6 +110,13 @@ export const chatSessionStore = {
   get hasMore() { return hasMore; },
   get isLoadingMore() { return isLoadingMore; },
   get error() { return error; },
+
+  get isActionExecuted() {
+    return (messageId: string, actionIndex: number) => executedActions.has(`${messageId}-${actionIndex}`);
+  },
+  markActionExecuted(messageId: string, actionIndex: number) {
+    executedActions.add(`${messageId}-${actionIndex}`);
+  },
 
   async fetchSessions() {
     isLoading = true; emit();
@@ -187,29 +200,193 @@ export const chatSessionStore = {
     isLoadingMore = false; emit();
   },
 
-  async sendMessage(sessionId: string, content: string, providerId?: string) {
+  async sendMessage(
+    sessionId: string,
+    content: string,
+    providerId?: string,
+    contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean; projects?: boolean }
+  ) {
     sendingSessions[sessionId] = true; error = null; emit();
 
     // ── Step 1: Detect URLs in message ──
-    const urls = extractUrls(content);
-    const newUrls = urls.filter((url) => !hasUrlInHistory(url, messages));
     let fetchedContexts: FetchResult[] = [];
 
-    if (newUrls.length > 0) {
-      isFetchingUrl = true; emit();
+    if (contextSources?.webSearch !== false) {  // default: enabled (existing behavior)
+      const urls = extractUrls(content);
+      const newUrls = urls.filter((url) => !hasUrlInHistory(url, messages));
+
+      if (newUrls.length > 0) {
+        isFetchingUrl = true; emit();
+        try {
+          const results = await invoke<FetchResult[]>("fetch_urls", { urls: newUrls });
+          fetchedContexts = results;
+          // Show error for failed URLs but don't block
+          const failed = results.filter((r) => r.error);
+          if (failed.length > 0) {
+            console.warn("Failed to fetch some URLs:", failed.map((f) => `${f.url}: ${f.error}`));
+          }
+        } catch (e: any) {
+          console.warn("URL fetch failed:", e.message);
+          // Non-blocking — continue without context
+        }
+        isFetchingUrl = false; emit();
+      }
+    }
+
+    // ── Gather workspace context (notes + OKRs) ──
+    let workspaceContext = "";
+    const contextParts: string[] = [];
+
+    if (contextSources?.notes) {
       try {
-        const results = await invoke<FetchResult[]>("fetch_urls", { urls: newUrls });
-        fetchedContexts = results;
-        // Show error for failed URLs but don't block
-        const failed = results.filter((r) => r.error);
-        if (failed.length > 0) {
-          console.warn("Failed to fetch some URLs:", failed.map((f) => `${f.url}: ${f.error}`));
+        // Fetch most recent notes and folders for context enrichment
+        const [allNotes, folders] = await Promise.all([
+          invoke<any[]>("list_notes", {}),
+          invoke<any[]>("list_folders"),
+        ]);
+        const folderMap = Object.fromEntries(
+          (folders || []).map((f: any) => [f.id, f.name])
+        );
+        const topNotes = allNotes.slice(0, 3);
+        if (topNotes.length > 0) {
+          const excerpts = topNotes.map((n: any) => {
+            const folderName = n.folder_id ? folderMap[n.folder_id] || null : null;
+            let line = `- ${n.title} [ID: ${n.id}]`;
+            if (folderName) line += ` (folder: ${folderName})`;
+            if (n.tags) line += ` (tags: ${n.tags})`;
+            line += `\n  ${(n.content || "").substring(0, 200)}`;
+            return line;
+          });
+          contextParts.push(`## Recent Notes\n${excerpts.join("\n\n")}`);
         }
       } catch (e: any) {
-        console.warn("URL fetch failed:", e.message);
-        // Non-blocking — continue without context
+        console.warn("Failed to fetch notes:", e.message);
       }
-      isFetchingUrl = false; emit();
+    }
+
+    if (contextSources?.okrs) {
+      try {
+        const now = new Date();
+        const quarter = `Q${Math.ceil((now.getMonth() + 1) / 3)}`;
+        const year = now.getFullYear();
+        const objectives = await invoke<any[]>("list_objectives", { quarter, year });
+
+        if (objectives.length > 0) {
+          // Fetch full objective details including key results (in parallel)
+          const objectiveDetails = await Promise.all(
+            objectives.map((o: any) =>
+              invoke<any>("get_objective", { id: o.id }).catch(() => null)
+            )
+          );
+
+          const lines = objectiveDetails.filter(Boolean).map((obj: any) => {
+            const o = obj.objective || obj;
+            const krs = obj.key_results || [];
+            let line = `- ${o.title} (ID: ${o.id}, ${Math.round((o.progress || 0) * 100)}% complete)`;
+
+            if (krs.length > 0) {
+              const krLines = krs.map(
+                (kr: any) =>
+                  `  - KR [ID: ${kr.id}]: ${kr.title} (${kr.current_value ?? 0}/${kr.target_value} ${kr.unit || ""}, confidence: ${kr.confidence ?? "?"}/10)`
+              );
+              line += `\n${krLines.join("\n")}`;
+            } else {
+              line += `\n  (no key results yet)`;
+            }
+
+            return line;
+          });
+
+          contextParts.push(`## Current OKRs (${quarter} ${year})\n${lines.join("\n")}`);
+        }
+      } catch (e: any) {
+        console.warn("Failed to fetch OKRs:", e.message);
+      }
+    }
+
+    // ── Projects context ──
+    if (contextSources?.projects) {
+      try {
+        const boards = await invoke<any[]>("list_boards");
+        // Fetch all sprints for name resolution
+        const allSprints: Record<string, string> = {};
+        try {
+          for (const b of boards) {
+            const sprints = await invoke<any[]>("list_sprints", { boardId: b.id }).catch(() => []);
+            for (const s of sprints) {
+              allSprints[s.id] = s.name;
+            }
+          }
+        } catch {}
+
+        const boardDetails = await Promise.all(
+          boards.map((b: any) =>
+            invoke<any>("get_board", { idOrSlug: b.id }).catch(() => null)
+          )
+        );
+
+        const projLines = boardDetails.filter(Boolean).map((b: any) => {
+          const tasks = b.tasks || [];
+          const lines: string[] = [];
+          lines.push(`- ${b.name} (ID: ${b.id})`);
+
+          if (tasks.length === 0) {
+            lines.push(`  (empty project)`);
+          } else {
+            // Group by status
+            const statusOrder = ["todo", "in_progress", "done"];
+            for (const status of statusOrder) {
+              const statusTasks = tasks.filter((t: any) => t.status === status);
+              if (statusTasks.length === 0) continue;
+              const label = status === "todo" ? "To Do" : status === "in_progress" ? "In Progress" : "Done";
+              lines.push(`  [${label}]`);
+              for (const t of statusTasks) {
+                let taskLine = `    - ${t.title}`;
+                if (t.priority && t.priority !== "medium") taskLine += ` (${t.priority})`;
+                if (t.due_date) taskLine += ` · due ${t.due_date}`;
+                if (t.sprint_id) {
+                  const sprintName = allSprints[t.sprint_id] || t.sprint_id;
+                  taskLine += ` · sprint: ${sprintName}`;
+                } else {
+                  taskLine += ` · backlog`;
+                }
+                lines.push(taskLine);
+              }
+            }
+          }
+          return lines.join("\n");
+        });
+
+        if (projLines.length > 0) {
+          contextParts.push(`## Projects Overview\n${projLines.join("\n")}`);
+        }
+
+        // Tasks due in next 7 days
+        const today = new Date().toISOString().split("T")[0];
+        const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0];
+        try {
+          const dueTasks = await invoke<any[]>("list_tasks_by_date_range", {
+            startDate: today,
+            endDate: nextWeek,
+          });
+          if (dueTasks.length > 0) {
+            const dueLines = dueTasks.map((t: any) =>
+              `- ${t.title} · due ${t.due_date} · ${t.priority} priority`
+            );
+            contextParts.push(`## Tasks Due Soon (next 7 days)\n${dueLines.join("\n")}`);
+          }
+        } catch {
+          // list_tasks_by_date_range may not exist yet
+        }
+      } catch (e: any) {
+        console.warn("Failed to fetch projects:", e.message);
+      }
+    }
+
+    if (contextParts.length > 0) {
+      workspaceContext =
+        "The user has the following workspace data available. Use it to provide accurate, context-aware answers. When referencing notes or OKRs, mention them by name.\n\n" +
+        contextParts.join("\n\n");
     }
 
     // Optimistic user message (with URL contexts if any)
@@ -249,6 +426,10 @@ export const chatSessionStore = {
         const tpl = templates.find((t: any) => t.id === currentSession.prompt_template_id);
         if (tpl) systemPrompt = tpl.content;
       }
+      systemPrompt += getReadCapabilitiesPrompt();
+      systemPrompt += getOkrActionPrompt();
+      systemPrompt += getNoteActionPrompt();
+      systemPrompt += getProjectActionPrompt();
 
       const history = await invoke<ChatMessage[]>("get_chat_messages", { chatId: sessionId, before: null, limit: 50 });
       const apiMessages: { role: string; content: string }[] = [
@@ -259,6 +440,11 @@ export const chatSessionStore = {
       const contextBlock = formatContextBlock(fetchedContexts);
       if (contextBlock) {
         apiMessages.push({ role: "system", content: contextBlock });
+      }
+
+      // Inject workspace context (notes + OKRs + Projects)
+      if (workspaceContext) {
+        apiMessages.push({ role: "system", content: workspaceContext });
       }
 
       // Add history — also inject URL contexts from history
