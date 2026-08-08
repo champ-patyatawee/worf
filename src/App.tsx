@@ -3,6 +3,7 @@ import { AppLayout } from "./components/layout/AppLayout";
 import { Dashboard } from "./pages/Dashboard";
 import { SprintProject } from "./pages/SprintProject";
 import { ProjectPage } from "./pages/ProjectPage";
+import { Calendar } from "./pages/Calendar";
 import { OKRs } from "./pages/OKRs";
 import { OKRDetail } from "./pages/OKRDetail";
 import { ChatSessionPage } from "./pages/chat/ChatSessionPage";
@@ -37,6 +38,7 @@ function App() {
           <Route path="/projects/:boardId" element={<RedirectToProject />} />
           {/* Keep SprintProject accessible for direct legacy access */}
           <Route path="/sprint/:boardId" element={<SprintProject />} />
+          <Route path="/calendar" element={<Calendar />} />
           <Route path="/okr" element={<OKRs />} />
           <Route path="/okr/:id" element={<OKRDetail />} />
           <Route path="/ai-chat" element={<ChatSessionPage />} />

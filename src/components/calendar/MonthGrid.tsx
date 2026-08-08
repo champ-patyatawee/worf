@@ -35,11 +35,17 @@ export function MonthGrid({
   year,
   month,
   tasks,
+  onTaskClick,
+  onDaySelect,
+  selectedDate,
 }: {
   year: number;
   month: number;
   tasks: Task[];
   boards: { id: string; name: string }[];
+  onTaskClick?: (task: Task) => void;
+  onDaySelect?: (dateStr: string) => void;
+  selectedDate?: string | null;
 }) {
   const days = getMonthDays(year, month);
 
@@ -87,11 +93,14 @@ export function MonthGrid({
             return (
               <div
                 key={dateStr}
-                className="border-r border-b p-1.5 transition-colors min-h-[90px]"
+                onClick={() => onDaySelect?.(dateStr)}
+                className={`border-r border-b p-1.5 transition-colors min-h-[90px]${onDaySelect ? ' cursor-pointer' : ''}`}
                 style={{
                   borderColor: 'var(--color-border-primary)',
-                  backgroundColor: today ? 'var(--color-accent-primary)' : (weekend ? 'rgba(0,0,0,0.02)' : 'var(--color-bg-primary)'),
-                  opacity: weekend && !today ? 0.6 : 1,
+                  backgroundColor: today || selectedDate === dateStr
+                    ? 'var(--color-accent-subtle)'
+                    : (weekend ? 'rgba(0,0,0,0.02)' : 'var(--color-bg-primary)'),
+                  opacity: weekend && !today && selectedDate !== dateStr ? 0.6 : 1,
                 }}
               >
                 <div className="flex items-center justify-between mb-1">
@@ -118,7 +127,7 @@ export function MonthGrid({
                 </div>
                 <div className="space-y-0.5">
                   {dayTasks.slice(0, 2).map((task) => (
-                    <CalendarTaskPill key={task.id} task={task} />
+                    <CalendarTaskPill key={task.id} task={task} onClick={onTaskClick} />
                   ))}
                 </div>
               </div>

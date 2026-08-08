@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Columns3, Bot, StickyNote, Target, Timer, Terminal, Settings, LayoutGrid } from "lucide-react";
+import { LayoutDashboard, Columns3, Bot, StickyNote, Target, Timer, Terminal, Settings, LayoutGrid, CalendarDays } from "lucide-react";
 import { terminalStore } from "../../stores/terminalStore";
 
 const tabs = [
@@ -8,6 +8,7 @@ const tabs = [
   { id: "notes", icon: StickyNote, label: "Notes", path: "/notes" },
   { id: "projects", icon: Columns3, label: "Projects", path: "/project" },
   { id: "okr", icon: Target, label: "OKRs", path: "/okr" },
+  { id: "calendar", icon: CalendarDays, label: "Calendar", path: "/calendar" },
   { id: "ai-chat", icon: Bot, label: "AI Chat", path: "/ai-chat" },
 ];
 
@@ -28,6 +29,7 @@ export function IconSidebar() {
     if (path.startsWith("/notes")) return "notes";
     if (path.startsWith("/project") || path.startsWith("/projects")) return "projects";
     if (path.startsWith("/okr")) return "okr";
+    if (path.startsWith("/calendar")) return "calendar";
     if (path.startsWith("/ai-chat")) return "ai-chat";
     if (path.startsWith("/settings")) return "settings";
     return "dashboard";

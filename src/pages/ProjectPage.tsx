@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { invoke } from '@tauri-apps/api/core';
 import type { Board, Task, Sprint, SprintCompleteSummary, ObjectiveWithKRs } from '../types';
 import { KanbanColumn } from '../components/kanban/KanbanColumn';
@@ -9,9 +9,8 @@ import { SprintBar } from '../components/kanban/SprintBar';
 import { SprintCreateModal } from '../components/kanban/SprintCreateModal';
 import { SprintReviewDialog } from '../components/kanban/SprintReviewDialog';
 import { SprintCompleteDialog } from '../components/kanban/SprintCompleteDialog';
-import { CalendarView } from '../components/kanban/CalendarView';
 import { ProjectSidebar } from '../components/project/ProjectSidebar';
-import { Columns3, RefreshCw, CalendarDays, Target, Plus, ExternalLink, ArrowUpRight } from 'lucide-react';
+import { Columns3, RefreshCw, Target, Plus, ExternalLink, ArrowUpRight } from 'lucide-react';
 
 declare global { interface Window { __persistedProjectSlug?: string } }
 
@@ -23,13 +22,13 @@ const COLUMNS: { id: string; label: string }[] = [
 
 const tabs = [
   { id: 'sprint', label: 'Sprint', icon: RefreshCw },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'okr', label: 'OKR', icon: Target },
 ];
 
 export function ProjectPage() {
   const { boardId } = useParams<{ boardId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Redirect to last opened project if none selected
   useEffect(() => {
@@ -53,6 +52,9 @@ export function ProjectPage() {
   const [showSprintCreateModal, setShowSprintCreateModal] = useState(false);
   const [sprintToComplete, setSprintToComplete] = useState<Sprint | null>(null);
   const [editingSprint, setEditingSprint] = useState<Sprint | null>(null);
+
+  // Pending task id passed via router state (e.g. from the Calendar page)
+  const pendingTaskIdRef = useRef<string | null>(null);
 
   // Sprint review state
   const [sprintReviewOpen, setSprintReviewOpen] = useState(false);
@@ -162,6 +164,20 @@ export function ProjectPage() {
       loadLinkedObjective(board.id);
     }
   }, [board, loadSprints, loadLinkedObjective]);
+
+  // Open a task's edit modal when arriving via router state (e.g. from the Calendar page).
+  // location.state survives the async board reload, so this runs once tasks arrive.
+  useEffect(() => {
+    const pendingId = (location.state as { openTaskId?: string } | null)?.openTaskId || pendingTaskIdRef.current;
+    if (!pendingId || tasks.length === 0) return;
+    if (pendingTaskIdRef.current === pendingId) return; // already handled
+    const task = tasks.find((t) => t.id === pendingId);
+    if (task) {
+      pendingTaskIdRef.current = pendingId;
+      openEditModal(task);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [tasks, location, navigate]);
 
   // ===== Task Actions =====
   const handleMoveTask = async (taskId: string, newStatus: string) => {
@@ -337,8 +353,6 @@ export function ProjectPage() {
     switch (activeTab) {
       case 'sprint':
         return renderSprintTab();
-      case 'calendar':
-        return renderCalendarTab();
       case 'okr':
         return renderOKRTab();
       default:
@@ -386,11 +400,6 @@ export function ProjectPage() {
         onRemoveFromSprint={handleRemoveFromSprint}
       />
     );
-  };
-
-  const renderCalendarTab = () => {
-    if (!board) return null;
-    return <CalendarView tasks={tasks} board={board} />;
   };
 
   const renderOKRTab = () => {

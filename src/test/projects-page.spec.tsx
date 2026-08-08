@@ -44,9 +44,6 @@ vi.mock("../components/kanban/SprintReviewDialog", () => ({
 vi.mock("../components/kanban/SprintCompleteDialog", () => ({
   SprintCompleteDialog: () => <div data-testid="sprint-complete-dialog" />,
 }));
-vi.mock("../components/kanban/CalendarView", () => ({
-  CalendarView: () => <div data-testid="calendar-view" />,
-}));
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
