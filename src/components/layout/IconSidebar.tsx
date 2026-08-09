@@ -1,26 +1,30 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { LayoutDashboard, Columns3, Bot, StickyNote, Target, Timer, Terminal, Settings, LayoutGrid, CalendarDays } from "lucide-react";
+import { Terminal, Settings } from "lucide-react";
 import { terminalStore } from "../../stores/terminalStore";
-
-const tabs = [
-  { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", path: "/" },
-  { id: "notes", icon: StickyNote, label: "Notes", path: "/notes" },
-  { id: "projects", icon: Columns3, label: "Projects", path: "/project" },
-  { id: "okr", icon: Target, label: "OKRs", path: "/okr" },
-  { id: "calendar", icon: CalendarDays, label: "Calendar", path: "/calendar" },
-  { id: "ai-chat", icon: Bot, label: "AI Chat", path: "/ai-chat" },
-];
+import { NAV_TABS } from "../../data/navOrder";
+import { navOrderStore } from "../../stores/navOrderStore";
 
 export function IconSidebar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [, forceUpdate] = useState(0);
 
-  // Reactivity for terminal store state
+  const orderIdx = new Map(navOrderStore.order.map((id, i) => [id, i]));
+  const orderedTabs = [...NAV_TABS].sort((a, b) => {
+    const ai = orderIdx.has(a.id) ? orderIdx.get(a.id)! : Number.MAX_SAFE_INTEGER;
+    const bi = orderIdx.has(b.id) ? orderIdx.get(b.id)! : Number.MAX_SAFE_INTEGER;
+    return ai - bi;
+  });
+
+  // Reactivity for terminal store and nav order state
   useEffect(() => {
-    const unsub = terminalStore.subscribe(() => forceUpdate((n) => n + 1));
-    return () => unsub();
+    const unsubTerminal = terminalStore.subscribe(() => forceUpdate((n) => n + 1));
+    const unsubNavOrder = navOrderStore.subscribe(() => forceUpdate((n) => n + 1));
+    return () => {
+      unsubTerminal();
+      unsubNavOrder();
+    };
   }, []);
 
   const activeTab = () => {
@@ -61,7 +65,7 @@ export function IconSidebar() {
 
       {/* Navigation */}
       <nav className="flex flex-col items-center gap-2 flex-1">
-        {tabs.map((tab) => {
+        {orderedTabs.map((tab) => {
           const active = isActive === tab.id;
           const Icon = tab.icon;
 

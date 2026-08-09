@@ -7,13 +7,26 @@ const listeners = new Set<Listener>();
 let shortcuts: NavigationShortcut[] = loadFromStorage();
 
 function loadFromStorage(): NavigationShortcut[] {
+  const defaults = getDefaultNavShortcuts();
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem("nav-shortcuts") : null;
-    if (raw) return JSON.parse(raw) as NavigationShortcut[];
+    if (raw) {
+      const parsed = JSON.parse(raw) as NavigationShortcut[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Merge stored shortcuts with defaults so newly added shortcuts appear
+        const byId = new Map(parsed.map((s) => [s.id, s]));
+        for (const def of defaults) {
+          if (!byId.has(def.id)) byId.set(def.id, def);
+        }
+        return defaults.map((d) => byId.get(d.id)!).concat(
+          parsed.filter((s) => !defaults.some((d) => d.id === s.id))
+        );
+      }
+    }
   } catch {
     // ignore parse errors
   }
-  return getDefaultNavShortcuts();
+  return defaults;
 }
 
 function save() {
