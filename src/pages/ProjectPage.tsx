@@ -364,13 +364,7 @@ export function ProjectPage() {
     // Mode 1: Sprint selected → show kanban columns only (no backlog)
     if (activeSprintId && currentSprint?.status === 'active') {
       return (
-        <div className="flex-1 overflow-x-scroll overflow-y-hidden scrollbar-thin p-4"
-          onWheel={(e) => {
-            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-              e.currentTarget.scrollLeft += e.deltaY;
-              e.preventDefault();
-            }
-          }}>
+        <div className="flex-1 overflow-x-scroll overflow-y-hidden scrollbar-thin p-4">
           <div className="flex gap-4 h-full" style={{ width: 'max-content', minWidth: 'calc(100% + 300px)' }}>
             {COLUMNS.map((column) => (
               <KanbanColumn key={column.id} status={column.id} label={column.label}
