@@ -62,6 +62,8 @@ pub fn run() {
             commands::chats::delete_chat_session,
             commands::chats::get_chat_messages,
             commands::chats::create_chat_message,
+            commands::chats::save_message_images,
+            commands::chats::get_message_images,
             // Prompt templates
             commands::chats::list_prompt_templates,
             commands::chats::create_prompt_template,

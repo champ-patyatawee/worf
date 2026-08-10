@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getReadCapabilitiesPrompt, getOkrActionPrompt } from "./okrActionEngine";
 import { getNoteActionPrompt } from "./notesActionEngine";
 import { getProjectActionPrompt } from "./projectActionEngine";
+import { buildContentParts } from "../utils/imageInput";
 
 export interface ChatSession {
   id: string;
@@ -35,6 +36,7 @@ export interface ChatMessage {
   content: string;
   created_at: string;
   url_contexts?: FetchResult[];
+  images?: string[];
 }
 
 // ── URL helpers ──
@@ -174,6 +176,10 @@ export const chatSessionStore = {
           }));
         }
       } catch { /* ignore — contexts may not exist for older messages */ }
+      try {
+        const imgs = await invoke<string[]>("get_message_images", { messageId: msg.id });
+        if (imgs.length > 0) msg.images = imgs;
+      } catch { /* ignore — images may not exist for older messages */ }
     }
     hasMore = msgs.length > 10;
     messages = msgs.slice(-10); // keep 10 newest (chronological order, so last 10)
@@ -194,6 +200,10 @@ export const chatSessionStore = {
           }));
         }
       } catch { /* ignore */ }
+      try {
+        const imgs = await invoke<string[]>("get_message_images", { messageId: msg.id });
+        if (imgs.length > 0) msg.images = imgs;
+      } catch { /* ignore */ }
     }
     messages = [...msgs, ...messages];
     hasMore = msgs.length > 0;
@@ -204,7 +214,8 @@ export const chatSessionStore = {
     sessionId: string,
     content: string,
     providerId?: string,
-    contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean; projects?: boolean }
+    contextSources?: { notes?: boolean; okrs?: boolean; webSearch?: boolean; projects?: boolean },
+    images?: string[]
   ) {
     sendingSessions[sessionId] = true; error = null; emit();
 
@@ -398,6 +409,7 @@ export const chatSessionStore = {
       content,
       created_at: new Date().toISOString(),
       url_contexts: fetchedContexts.length > 0 ? fetchedContexts : undefined,
+      images: images && images.length > 0 ? images : undefined,
     };
     messages = [...messages, optMsg];
     emit();
@@ -405,6 +417,15 @@ export const chatSessionStore = {
     try {
       // Save user message to backend
       const userMsg = await invoke<ChatMessage>("create_chat_message", { chatId: sessionId, role: "user", content });
+
+      // Save attached images if any
+      if (images && images.length > 0) {
+        try {
+          await invoke("save_message_images", { messageId: userMsg.id, images });
+        } catch (e: any) {
+          console.warn("Failed to save message images:", e.message);
+        }
+      }
 
       // Save URL contexts if any
       if (fetchedContexts.length > 0) {
@@ -432,7 +453,18 @@ export const chatSessionStore = {
       systemPrompt += getProjectActionPrompt();
 
       const history = await invoke<ChatMessage[]>("get_chat_messages", { chatId: sessionId, before: null, limit: 50 });
-      const apiMessages: { role: string; content: string }[] = [
+      const enrichedHistory = await Promise.all(
+        history.map(async (m) => {
+          if (m.role !== "user") return m;
+          try {
+            const imgs = await invoke<string[]>("get_message_images", { messageId: m.id });
+            return { ...m, images: imgs.length ? imgs : undefined };
+          } catch {
+            return m;
+          }
+        })
+      );
+      const apiMessages: { role: string; content: string | { type: string; text?: string; image_url?: { url: string } }[] }[] = [
         { role: "system", content: systemPrompt },
       ];
 
@@ -447,16 +479,24 @@ export const chatSessionStore = {
         apiMessages.push({ role: "system", content: workspaceContext });
       }
 
-      // Add history — also inject URL contexts from history
-      for (const m of history) {
-        let msgContent = m.content;
+      // Current user message with optional images
+      apiMessages.push({ role: "user", content: buildContentParts(content, images) });
+
+      // Add history — also inject URL contexts and images from history
+      for (const m of enrichedHistory) {
+        if (m.id === userMsg.id) continue;
+        if (m.role === "assistant") {
+          apiMessages.push({ role: m.role, content: m.content });
+          continue;
+        }
+        let userText = m.content;
         if (m.url_contexts && m.url_contexts.length > 0) {
           const histContextBlock = formatContextBlock(m.url_contexts);
           if (histContextBlock) {
-            msgContent = `[Previously shared webpage context]\n${histContextBlock}\n\nUser message: ${m.content}`;
+            userText = `[Previously shared webpage context]\n${histContextBlock}\n\nUser message: ${m.content}`;
           }
         }
-        apiMessages.push({ role: m.role, content: msgContent });
+        apiMessages.push({ role: "user", content: buildContentParts(userText, m.images) });
       }
 
       const response = await fetch(provider.api_url, {
@@ -475,6 +515,7 @@ export const chatSessionStore = {
       const enrichedUserMsg: ChatMessage = {
         ...userMsg,
         url_contexts: fetchedContexts.length > 0 ? fetchedContexts : undefined,
+        images: images && images.length > 0 ? images : undefined,
       };
       messages = messages.map((m) => (m.id === optId ? enrichedUserMsg : m));
       emit();
@@ -524,7 +565,7 @@ async function getProvider(providerId?: string): Promise<{ api_url: string; api_
   try {
     const providers = await invoke<any[]>("list_providers");
     let p = providerId ? providers.find((pr) => pr.id === providerId) : null;
-    if (!p) p = providers.find((pr) => pr.is_active);
+    if (!p) p = providers.find((pr) => pr.is_default && pr.is_active) ?? providers.find((pr) => pr.is_active);
     if (!p) return null;
     let url = p.api_url;
     if (!url.includes("/chat/completions")) url = url.replace(/\/?$/, "/chat/completions");

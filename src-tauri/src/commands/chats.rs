@@ -209,3 +209,32 @@ pub fn delete_prompt_template(state: State<AppState>, id: String) -> Result<(), 
     db.conn.execute("DELETE FROM prompt_templates WHERE id = ?1", rusqlite::params![id]).map_err(|e| e.to_string())?;
     Ok(())
 }
+
+// ── Message Images ──
+
+#[tauri::command]
+pub fn save_message_images(state: State<AppState>, message_id: String, images: Vec<String>) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for data in images {
+        let id = uuid::Uuid::new_v4().to_string();
+        db.conn.execute(
+            "INSERT INTO message_images (id, message_id, data, created_at) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![id, message_id, data, now],
+        ).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_message_images(state: State<AppState>, message_id: String) -> Result<Vec<String>, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db.conn.prepare(
+        "SELECT data FROM message_images WHERE message_id = ?1 ORDER BY created_at ASC, rowid ASC"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(rusqlite::params![message_id], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows)
+}

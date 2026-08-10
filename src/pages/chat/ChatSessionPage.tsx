@@ -77,9 +77,9 @@ export function ChatSessionPage() {
   const error = chatSessionStore.error;
   const session = chatSessionStore.sessions.find((s) => s.id === sessionId);
 
-  const handleSendMessage = async (content: string) => {
+  const handleSendMessage = async (content: string, images?: string[]) => {
     if (!sessionId) return;
-    await chatSessionStore.sendMessage(sessionId, content, selectedModel || undefined, contextSources);
+    await chatSessionStore.sendMessage(sessionId, content, selectedModel || undefined, contextSources, images);
   };
 
   const handleModelChange = (value: string) => {

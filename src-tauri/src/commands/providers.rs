@@ -77,6 +77,12 @@ pub fn create_provider(state: State<AppState>, input: CreateProviderInput) -> Re
     let now = chrono::Utc::now().to_rfc3339();
     let is_default = input.is_default.unwrap_or(false);
 
+    if is_default {
+        db.conn
+            .execute("UPDATE ai_providers SET is_default = 0, updated_at = ?1", rusqlite::params![now])
+            .map_err(|e| e.to_string())?;
+    }
+
     db.conn
         .execute(
             "INSERT INTO ai_providers (id, name, provider, api_url, api_key, model, is_active, is_default, created_at, updated_at) 
@@ -135,6 +141,11 @@ pub fn update_provider(state: State<AppState>, id: String, input: UpdateProvider
             .map_err(|e| e.to_string())?;
     }
     if let Some(is_default) = input.is_default {
+        if is_default {
+            db.conn
+                .execute("UPDATE ai_providers SET is_default = 0, updated_at = ?1", rusqlite::params![now])
+                .map_err(|e| e.to_string())?;
+        }
         db.conn
             .execute("UPDATE ai_providers SET is_default = ?1, updated_at = ?2 WHERE id = ?3", rusqlite::params![is_default as i32, now, id])
             .map_err(|e| e.to_string())?;

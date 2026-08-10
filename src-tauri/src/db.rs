@@ -41,6 +41,9 @@ conn.execute_batch("PRAGMA foreign_keys=ON;")?;
         // Migration 007: board_type for project routing
         conn.execute_batch(include_str!("../migrations/007_board_type.sql")).ok();
 
+        // Migration 008: Message images
+        conn.execute_batch(include_str!("../migrations/008_message_images.sql")).ok();
+
         // Migration 008: Soft delete for notes (trash)
         conn.execute_batch("ALTER TABLE notes ADD COLUMN deleted_at TEXT DEFAULT NULL").ok();
 
@@ -80,6 +83,9 @@ conn.execute_batch("PRAGMA foreign_keys=ON;")?;
 
         // Migration 007: board_type for project routing
         conn.execute_batch(include_str!("../migrations/007_board_type.sql")).ok();
+
+        // Migration 008: Message images
+        conn.execute_batch(include_str!("../migrations/008_message_images.sql")).ok();
 
         // Migration 008: Soft delete for notes (trash)
         conn.execute_batch("ALTER TABLE notes ADD COLUMN deleted_at TEXT DEFAULT NULL").ok();
@@ -759,6 +765,69 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM boards", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn test_message_images() {
+        let db = setup();
+        let now = chrono::Utc::now().to_rfc3339();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let message_id = uuid::Uuid::new_v4().to_string();
+
+        // Create a chat session (foreign key parent)
+        db.conn
+            .execute(
+                "INSERT INTO chat_sessions (id, title, model_id, prompt_template_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![session_id, "Test Session", None::<String>, None::<String>, now, now],
+            )
+            .unwrap();
+
+        // Create a chat message
+        db.conn
+            .execute(
+                "INSERT INTO chat_messages (id, chat_id, role, content, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![message_id, session_id, "user", "check out these images", now],
+            )
+            .unwrap();
+
+        // Insert two images referencing the message
+        let img1 = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+        let img2 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+        for data in &[img1, img2] {
+            db.conn
+                .execute(
+                    "INSERT INTO message_images (id, message_id, data, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params![uuid::Uuid::new_v4().to_string(), message_id, data, now],
+                )
+                .unwrap();
+        }
+
+        let count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM message_images WHERE message_id = ?1", rusqlite::params![message_id], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2);
+
+        let data: Vec<String> = db
+            .conn
+            .prepare("SELECT data FROM message_images WHERE message_id = ?1 ORDER BY created_at ASC, rowid ASC")
+            .unwrap()
+            .query_map(rusqlite::params![message_id], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(data, vec![img1.to_string(), img2.to_string()]);
+
+        // Delete the chat message — images should cascade
+        db.conn
+            .execute("DELETE FROM chat_messages WHERE id = ?1", rusqlite::params![message_id])
+            .unwrap();
+
+        let remaining: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM message_images", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0, "message_images should cascade-delete with chat message");
     }
 
     

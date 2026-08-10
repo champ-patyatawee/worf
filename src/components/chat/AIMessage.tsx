@@ -79,6 +79,15 @@ export function AIMessage({ message, isStreaming }: { message: ChatMessage; isSt
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayContent}</ReactMarkdown>
           )}
         </div>
+        {isUser && message.images && message.images.length > 0 && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            {message.images.map((src, idx) => (
+              <img key={idx} src={src} alt={`Attached ${idx + 1}`}
+                className="h-24 w-24 object-cover rounded-[var(--radius-md)] border-2"
+                style={{ borderColor: "var(--color-border-primary)" }} />
+            ))}
+          </div>
+        )}
         {/* Agent thinking collapsible */}
         {actionBlockRaw && (
           <details open={isStreaming} className="mt-2 group">
