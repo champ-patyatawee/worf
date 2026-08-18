@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractUrls } from "../stores/chatSessionStore";
+import { extractUrls, cleanAiContent } from "../stores/chatSessionStore";
 
 // ════════════════════════════════════════
 // URL Extraction
@@ -684,5 +684,84 @@ describe("UrlSourceCard hostname extraction", () => {
 
   it("should handle URLs with long paths", () => {
     expect(getHostname("https://example.com/a/very/long/path?with=query")).toBe("example.com");
+  });
+});
+
+// ════════════════════════════════════════
+// cleanAiContent — placeholder hallucination sanitizer
+// ════════════════════════════════════════
+
+describe("cleanAiContent", () => {
+  it("should strip a placeholder-only line", () => {
+    const result = cleanAiContent("🔍🔍🔍\nLet me check that for you.");
+    expect(result).toBe("Let me check that for you.");
+  });
+
+  it("should strip placeholder-only lines with surrounding whitespace", () => {
+    const result = cleanAiContent(
+      "  🔍 🔍  \n\nAnswer text here."
+    );
+    expect(result).toBe("Answer text here.");
+  });
+
+  it("should strip only the placeholder line, keeping text before and after", () => {
+    const result = cleanAiContent("First line.\n⏳⏳⏳\nLast line.");
+    expect(result).toBe("First line.\n\nLast line.");
+  });
+
+  it("should remove inline placeholder runs from the middle of text", () => {
+    const result = cleanAiContent("Here is 🔍🔍🔍 the answer.");
+    expect(result).toBe("Here is  the answer.");
+  });
+
+  it("should strip a leading placeholder run", () => {
+    const result = cleanAiContent("⏳⏳⏳ Searching...");
+    expect(result).toBe("Searching...");
+  });
+
+  it("should strip a trailing placeholder run", () => {
+    const result = cleanAiContent("Done. 💭💭");
+    expect(result).toBe("Done.");
+  });
+
+  it("should strip repeated placeholder runs", () => {
+    const result = cleanAiContent("🧠🧠 Start 🔍🔍 middle ⏳ end");
+    expect(result).toBe("Start  middle  end");
+  });
+
+  it("should handle mixed placeholder sequences", () => {
+    const result = cleanAiContent("🔍⏳💭🧠 let me look");
+    expect(result).toBe("let me look");
+  });
+
+  it("should leave normal text untouched", () => {
+    const text = "This is a normal response with nothing to clean.\nSecond line.";
+    expect(cleanAiContent(text)).toBe(text);
+  });
+
+  it("should strip placeholder-only lines from multiple places", () => {
+    const result = cleanAiContent(
+      "🔍🔍🔍\nFirst paragraph.\n\n🤔🤔\nSecond paragraph."
+    );
+    expect(result).toBe("First paragraph.\n\nSecond paragraph.");
+  });
+
+  it("should return empty string when content is only placeholders", () => {
+    expect(cleanAiContent("🔍🔍🔍")).toBe("");
+    expect(cleanAiContent("⏳ ⏳\n💭💭")).toBe("");
+  });
+
+  it("should trim whitespace from result", () => {
+    expect(cleanAiContent("🔍🔍\n  Hello world  ")).toBe("Hello world");
+  });
+
+  it("should handle empty and whitespace-only input", () => {
+    expect(cleanAiContent("")).toBe("");
+    expect(cleanAiContent("   ")).toBe("");
+  });
+
+  it("should strip placeholder-only lines even mid-blockquote or code fence content", () => {
+    const result = cleanAiContent("Line one\n🔍🔍🔍\nLine three");
+    expect(result).toBe("Line one\n\nLine three");
   });
 });

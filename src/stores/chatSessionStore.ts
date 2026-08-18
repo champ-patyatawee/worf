@@ -75,6 +75,31 @@ function formatContextBlock(results: FetchResult[]): string {
   );
 }
 
+// Strip hallucinated placeholder tokens (e.g. "🔍🔍🔍" fake search indicators) from AI output.
+const PLACEHOLDER_RE = /(?:🔍|⏳|💭|🧠|🤔){1,}/g;
+const PLACEHOLDER_ONLY_LINE_RE = /^\s*(?:🔍|⏳|💭|🧠|🤔)[\s🔍⏳💭🧠🤔]*\s*(?:$|\n)/gm;
+
+export function cleanAiContent(content: string): string {
+  if (!content) return content;
+  let out = content;
+  // Remove standalone placeholder-only lines (leading run, middle, trailing run)
+  out = out.replace(PLACEHOLDER_ONLY_LINE_RE, "");
+  // Remove placeholder runs embedded within text (e.g. "…ครับ 🔍🔍🔍")
+  out = out.replace(PLACEHOLDER_RE, "");
+  return out.trim();
+}
+
+// Always-on output rules appended to the system prompt regardless of template.
+function getOutputStyleFooter(): string {
+  return (
+    `\n\n## Output Rules\n` +
+    `- Always respond in the same language as the user's message.\n` +
+    `- Never output placeholder emoji sequences (🔍, ⏳, 💭, etc.) or simulate searching/thinking — answer directly.\n` +
+    `- When web page content was provided, cite sources with [1], [2] etc.; otherwise answer from your own knowledge.\n` +
+    `- Do not invent data from the user's workspace (notes, OKRs, projects). If the data is not in your context, say you don't have it.`
+  );
+}
+
 // ── Module-level store — no Zustand dependency ──
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -441,16 +466,17 @@ export const chatSessionStore = {
       const currentSession = sessionData.find((s: any) => s.id === sessionId);
 
       // Get prompt template if set
-      let systemPrompt = "You are a helpful AI assistant. Always respond in the same language as the user's message.";
+      let systemPrompt = "You are a helpful AI assistant.";
       if (currentSession?.prompt_template_id) {
         const templates = await invoke<any[]>("list_prompt_templates");
         const tpl = templates.find((t: any) => t.id === currentSession.prompt_template_id);
         if (tpl) systemPrompt = tpl.content;
       }
       systemPrompt += getReadCapabilitiesPrompt();
-      systemPrompt += getOkrActionPrompt();
-      systemPrompt += getNoteActionPrompt();
-      systemPrompt += getProjectActionPrompt();
+      if (contextSources?.okrs) systemPrompt += getOkrActionPrompt();
+      if (contextSources?.notes) systemPrompt += getNoteActionPrompt();
+      if (contextSources?.projects) systemPrompt += getProjectActionPrompt();
+      systemPrompt += getOutputStyleFooter();
 
       const history = await invoke<ChatMessage[]>("get_chat_messages", { chatId: sessionId, before: null, limit: 50 });
       const enrichedHistory = await Promise.all(
@@ -480,13 +506,13 @@ export const chatSessionStore = {
       }
 
       // Current user message with optional images
-      apiMessages.push({ role: "user", content: buildContentParts(content, images) });
+      const currentUserMessage = { role: "user", content: buildContentParts(content, images) };
 
-      // Add history — also inject URL contexts and images from history
+      // Add history — also inject URL contexts and images from history (oldest → newest, before the current message)
       for (const m of enrichedHistory) {
         if (m.id === userMsg.id) continue;
         if (m.role === "assistant") {
-          apiMessages.push({ role: m.role, content: m.content });
+          apiMessages.push({ role: m.role, content: cleanAiContent(m.content) });
           continue;
         }
         let userText = m.content;
@@ -498,6 +524,9 @@ export const chatSessionStore = {
         }
         apiMessages.push({ role: "user", content: buildContentParts(userText, m.images) });
       }
+
+      // Current user message goes LAST — conversation must be in chronological order
+      apiMessages.push(currentUserMessage);
 
       const response = await fetch(provider.api_url, {
         method: "POST",
@@ -536,7 +565,7 @@ export const chatSessionStore = {
               const parsed = JSON.parse(line.slice(6));
               const chunk = parsed.choices?.[0]?.delta?.content || "";
               fullContent += chunk;
-              messages = messages.map((m) => (m.id === streamMsgId ? { ...m, content: fullContent } : m));
+              messages = messages.map((m) => (m.id === streamMsgId ? { ...m, content: cleanAiContent(fullContent) } : m));
               emit();
             } catch {}
           }
@@ -545,7 +574,7 @@ export const chatSessionStore = {
 
       // Save assistant message
       if (fullContent) {
-        const assistantMsg = await invoke<ChatMessage>("create_chat_message", { chatId: sessionId, role: "assistant", content: fullContent });
+        const assistantMsg = await invoke<ChatMessage>("create_chat_message", { chatId: sessionId, role: "assistant", content: cleanAiContent(fullContent) });
         messages = messages.map((m) => (m.id === streamMsgId ? assistantMsg : m));
       }
 

@@ -155,7 +155,7 @@ describe("MessageList", () => {
 
     // Should scroll again on length change
     expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
-    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: "smooth" });
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: "instant" });
   });
 
   it("should NOT scroll into view during streaming (same length, content changes)", () => {

@@ -8,6 +8,7 @@ import { OkrActionCard } from "./OkrActionCard";
 import { useState } from "react";
 import { parseActions, stripActionBlocks, executeAction } from "../../stores/okrActionEngine";
 import type { OkrAction } from "../../stores/okrActionEngine";
+import { cleanAiContent } from "../../stores/chatSessionStore";
 
 function extractActionBlock(content: string): string {
   const idx = content.indexOf("[action]");
@@ -19,7 +20,7 @@ export function AIMessage({ message, isStreaming }: { message: ChatMessage; isSt
   const isUser = message.role === "user";
 
   // Parse action blocks before useState hooks so the lazy initializer can reference them
-  const displayContent = !isUser ? stripActionBlocks(message.content) : message.content;
+  const displayContent = !isUser ? cleanAiContent(stripActionBlocks(message.content)) : message.content;
   const actions: OkrAction[] = !isUser ? parseActions(message.content) : [];
   const actionBlockRaw = !isUser ? extractActionBlock(message.content) : "";
   const hasActions = actions.length > 0;
