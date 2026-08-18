@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useLayoutEffect } from "react";
 import { Send, Loader2, ImagePlus, X } from "lucide-react";
 import { processImageFile, getImageFilesFromDataTransfer } from "../../utils/imageInput";
 
@@ -16,6 +16,7 @@ export function ChatMessageInput({
   const [value, setValue] = useState("");
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sendBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSend = useCallback(() => {
@@ -24,8 +25,16 @@ export function ChatMessageInput({
     onSend(trimmed, attachedImages.length > 0 ? attachedImages : undefined);
     setValue("");
     setAttachedImages([]);
-    if (inputRef.current) inputRef.current.style.height = "auto";
   }, [value, isSending, onSend, attachedImages]);
+
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const base = sendBtnRef.current?.offsetHeight ?? 40;
+    el.style.minHeight = `${base}px`;
+    el.style.height = `${base}px`;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, base), 120)}px`;
+  }, [value]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -85,14 +94,13 @@ export function ChatMessageInput({
         </div>
 
         {/* Textarea */}
-        <textarea ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)}
+        <textarea ref={inputRef} rows={1} value={value} onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown} onPaste={handlePaste} placeholder={placeholder}
           className="flex-1 min-w-0 resize-none rounded-[var(--radius-md)] border-2 px-3 py-2 text-sm outline-none"
-          style={{ backgroundColor: "var(--color-bg-secondary)", borderColor: "var(--color-border-primary)", color: "var(--color-text-primary)", height: 40, minHeight: 40, maxHeight: 120 }}
-          onInput={(e) => { const el = e.currentTarget; el.style.height = `${Math.min(Math.max(el.scrollHeight, 40), 120)}px`; }} />
+          style={{ backgroundColor: "var(--color-bg-secondary)", borderColor: "var(--color-border-primary)", color: "var(--color-text-primary)", minHeight: 40, maxHeight: 120 }} />
 
         {/* Send button */}
-        <button onClick={handleSend} disabled={(!value.trim() && attachedImages.length === 0) || isSending}
+        <button ref={sendBtnRef} onClick={handleSend} disabled={(!value.trim() && attachedImages.length === 0) || isSending}
           className="flex items-center justify-center w-10 h-10 rounded-[var(--radius-md)] border-2 flex-shrink-0"
           style={{ backgroundColor: value.trim() || attachedImages.length > 0 ? "var(--color-accent-primary)" : "var(--color-bg-tertiary)", color: value.trim() || attachedImages.length > 0 ? "white" : "var(--color-text-tertiary)", borderColor: "var(--color-border-primary)" }}>
           {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
